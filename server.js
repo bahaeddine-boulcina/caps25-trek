@@ -34,6 +34,16 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 // Serve static frontend files
 app.use(express.static(__dirname));
 
+// Serve login.html at /login route
+app.get('/login', (req, res) => {
+  res.sendFile(path.join(__dirname, 'login.html'));
+});
+
+// Serve dashboard.html at /dashboard route
+app.get('/dashboard', (req, res) => {
+  res.sendFile(path.join(__dirname, 'dashboard.html'));
+});
+
 // Configure multer for file uploads (store in memory for base64 conversion)
 const upload = multer({
   storage: multer.memoryStorage(),

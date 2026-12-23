@@ -125,6 +125,11 @@ let filePayload = null; // { name, type, size, dataUrl } for the payment proof
 const STORAGE_KEY = "trek_submissions";
 const LANG_KEY = "trek_lang";
 
+// API configuration - change this for production deployment
+// For local development with docker-compose, use: http://localhost:3000
+// For production, use: https://your-api.onrender.com
+const API_URL = "http://localhost:3000";
+
 // ---------------------------------------------------------------------------
 // Language helpers
 // ---------------------------------------------------------------------------
@@ -332,7 +337,7 @@ const errorMessage = document.getElementById("error-message");
 const errorMessageText = document.getElementById("error-message-text");
 const submitBtn = form.querySelector('button[type="submit"]');
 
-form.addEventListener("submit", (e) => {
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
 
   const v1 = validateFirstName();
@@ -342,67 +347,62 @@ form.addEventListener("submit", (e) => {
 
   if (!(v1 && v2 && v3 && v4)) return;
 
-  const submission = {
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2),
-    firstName: document.getElementById("first-name").value.trim(),
-    lastName: document.getElementById("last-name").value.trim(),
-    dob: document.getElementById("date-of-birth").value,
-    submittedAt: new Date().toISOString(),
-    paymentProof: filePayload,
-    paymentStatus: "pending", // Default status for admin
-  };
+  // Prepare form data for API
+  const formData = new FormData();
+  formData.append("firstName", document.getElementById("first-name").value.trim());
+  formData.append("lastName", document.getElementById("last-name").value.trim());
+  formData.append("dateOfBirth", document.getElementById("date-of-birth").value);
+  formData.append("paymentProof", fileInput.files[0]);
 
-  // Check for duplicates: same firstName + lastName + dob + paymentProof
-  let submissions = [];
+  // UI: disable button, show loading
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Submitting...";
+  hideMessages();
+
   try {
-    submissions = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-  } catch (e) {
-    submissions = [];
-  }
+    const response = await fetch(`${API_URL}/api/submissions`, {
+      method: "POST",
+      body: formData,
+    });
 
-  const isDuplicate = submissions.some(s => 
-    s.firstName === submission.firstName &&
-    s.lastName === submission.lastName &&
-    s.dob === submission.dob &&
-    s.paymentProof?.dataUrl === submission.paymentProof?.dataUrl
-  );
+    const data = await response.json();
 
-  if (isDuplicate) {
-    errorMessageText.textContent = t("errorDuplicate");
+    if (!response.ok) {
+      // Handle specific errors
+      if (response.status === 409) {
+        throw new Error(data.error || t("errorDuplicate"));
+      }
+      throw new Error(data.error || t("errorMessage"));
+    }
+
+    // Success!
+    console.log("Subscription saved:", data);
+
+    // Reset form
+    form.reset();
+    filePayload = null;
+    if (fileNameDisplay) fileNameDisplay.textContent = "";
+    ["first-name", "last-name", "date-of-birth", "payment-proof"].forEach((id) => {
+      const input = document.getElementById(id);
+      if (input) input.classList.remove("error", "success");
+    });
+
+    successMessage.classList.add("visible");
+    successMessage.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    setTimeout(() => {
+      successMessage.classList.remove("visible");
+    }, 6000);
+
+  } catch (error) {
+    console.error("Submission error:", error);
+    errorMessageText.textContent = error.message;
     errorMessage.classList.add("visible");
     errorMessage.scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = t("submitBtn");
   }
-
-  // Persist to localStorage
-  submissions.push(submission);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(submissions));
-  } catch (e) {
-    console.warn("localStorage unavailable", e);
-    errorMessageText.textContent = t("errorMessage");
-    errorMessage.classList.add("visible");
-    errorMessage.scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
-  }
-
-  console.log("Subscription saved:", submission);
-
-  // UI feedback
-  form.reset();
-  filePayload = null;
-  if (fileNameDisplay) fileNameDisplay.textContent = "";
-  ["first-name", "last-name", "date-of-birth", "payment-proof"].forEach((id) => {
-    const input = document.getElementById(id);
-    if (input) input.classList.remove("error", "success");
-  });
-
-  successMessage.classList.add("visible");
-  successMessage.scrollIntoView({ behavior: "smooth", block: "center" });
-
-  setTimeout(() => {
-    successMessage.classList.remove("visible");
-  }, 6000);
 });
 
 function hideMessages() {

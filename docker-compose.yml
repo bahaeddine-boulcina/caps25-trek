@@ -18,5 +18,24 @@ services:
       timeout: 5s
       retries: 5
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trek_api
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/trek_db
+      NODE_ENV: development
+      PORT: 3000
+      FRONTEND_URL: http://localhost:3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - /app/node_modules
+
 volumes:
   postgres_data:

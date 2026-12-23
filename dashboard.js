@@ -161,6 +161,11 @@ const LANG_KEY = "trek_lang";
 const STORAGE_KEY = "trek_submissions";
 const ADMIN_SESSION_KEY = "trek_admin_session";
 
+// API configuration - change this for production deployment
+// For local development with docker-compose, use: http://localhost:3000
+// For production, use: https://your-api.onrender.com
+const API_URL = "http://localhost:3000";
+
 let currentLang = "en";
 let allSubmissions = [];
 let currentFilter = "all";
@@ -253,13 +258,21 @@ function logoutAdmin() {
 // ---------------------------------------------------------------------------
 // Data loading
 // ---------------------------------------------------------------------------
-function loadSubmissions() {
+async function loadSubmissions() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    allSubmissions = raw ? JSON.parse(raw) : [];
+    const params = new URLSearchParams();
+    if (currentFilter !== "all") params.append("status", currentFilter);
+    if (currentSearch) params.append("search", currentSearch);
+    params.append("limit", "200");
+
+    const response = await fetch(`${API_URL}/api/submissions?${params.toString()}`);
+    if (!response.ok) throw new Error("Failed to fetch submissions");
+
+    const data = await response.json();
+    allSubmissions = data.submissions || [];
   } catch (e) {
     allSubmissions = [];
-    console.warn("Failed to read submissions", e);
+    console.warn("Failed to fetch submissions", e);
   }
   updateStats();
   render();
@@ -469,7 +482,7 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 // Action buttons (Accept/Deny/Pending)
 // ---------------------------------------------------------------------------
-function updateSubmissionStatus(status) {
+async function updateSubmissionStatus(status) {
   if (!selectedSubmission) return;
 
   const confirmMessages = {
@@ -480,23 +493,29 @@ function updateSubmissionStatus(status) {
 
   if (!confirm(confirmMessages[status])) return;
 
-  // Update local data
-  selectedSubmission.paymentStatus = status;
-  const idx = allSubmissions.findIndex(s => s.id === selectedSubmission.id);
-  if (idx !== -1) allSubmissions[idx].paymentStatus = status;
-
-  // Persist to localStorage
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(allSubmissions));
-  } catch (e) {
-    console.warn("localStorage unavailable", e);
-    alert("Failed to save changes");
-    return;
-  }
+    const response = await fetch(`${API_URL}/api/submissions/${selectedSubmission.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentStatus: status }),
+    });
 
-  closeModal();
-  updateStats();
-  render();
+    if (!response.ok) throw new Error("Failed to update status");
+
+    const updated = await response.json();
+
+    // Update local data
+    selectedSubmission.paymentStatus = status;
+    const idx = allSubmissions.findIndex(s => s.id === selectedSubmission.id);
+    if (idx !== -1) allSubmissions[idx].paymentStatus = status;
+
+    closeModal();
+    updateStats();
+    render();
+  } catch (error) {
+    console.error("Failed to update status:", error);
+    alert("Failed to update status. Please try again.");
+  }
 }
 
 modalAcceptBtn.addEventListener("click", () => updateSubmissionStatus("accepted"));
@@ -662,7 +681,7 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 searchInput.addEventListener("input", (e) => {
   currentSearch = e.target.value;
-  render();
+  loadSubmissions(); // Reload from API with search param
 });
 
 // ---------------------------------------------------------------------------
@@ -679,7 +698,7 @@ document.querySelectorAll(".filter-tab").forEach(tab => {
     tab.setAttribute("aria-selected", "true");
 
     currentFilter = tab.getAttribute("data-filter");
-    render();
+    loadSubmissions(); // Reload from API with filter param
   });
 });
 
