@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="pageTitle">TREK</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- hCaptcha script - commented out for testing -->
+  <!-- <script src="https://js.hcaptcha.com/1/api.js" async defer></script> -->
+</head>
+<body>
+  <header class="header">
+    <div class="container">
+      <div class="header-inner">
+        <a href="#" class="logo" data-i18n="siteTitle">Trek Marathon</a>
+        <div class="controls">
+          <select id="language-switcher" aria-label data-i18n-attr="aria-label">
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+            <option value="ar">العربية</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h2 data-i18n="pageTitle">Subscribe to the Trek Marathon</h2>
+      <p data-i18n="heroDesc">Fill in the form below to register for the trek marathon. Please attach your payment proof.</p>
+    </section>
+
+    <form id="subscription-form" novalidate>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="first-name" class="form-label" data-i18n="firstName">First Name</label>
+          <input type="text" id="first-name" name="firstName" class="form-input" autocomplete="given-name" maxlength="50" placeholder data-i18n-attr="placeholder" data-i18n-key-placeholder="firstName">
+          <span class="form-feedback" id="first-name-error"></span>
+        </div>
+
+        <div class="form-group">
+          <label for="last-name" class="form-label" data-i18n="lastName">Last Name</label>
+          <input type="text" id="last-name" name="lastName" class="form-input" autocomplete="family-name" maxlength="50" placeholder data-i18n-attr="placeholder" data-i18n-key-placeholder="lastName">
+          <span class="form-feedback" id="last-name-error"></span>
+        </div>
+
+        <div class="form-group">
+          <label for="date-of-birth" class="form-label" data-i18n="dateOfBirth">Date of Birth</label>
+          <input type="date" id="date-of-birth" name="dateOfBirth" class="form-input" placeholder data-i18n-attr="placeholder" data-i18n-key-placeholder="dateOfBirth">
+          <span class="form-feedback" id="date-of-birth-error"></span>
+        </div>
+
+        <div class="form-group form-group-full">
+          <label for="payment-proof" class="form-label" data-i18n="paymentProof">Payment Proof</label>
+          <div class="file-input-wrapper">
+            <input type="file" id="payment-proof" name="paymentProof" class="file-input" accept="image/jpeg,image/jpg,image/png,image/webp">
+            <label for="payment-proof" class="file-input-btn" data-i18n="chooseFile">Choose file</label>
+            <span class="file-name" id="file-name"></span>
+          </div>
+          <span class="form-feedback" id="payment-proof-error"></span>
+        </div>
+
+        <!-- hCaptcha widget - commented out for testing
+        <div class="form-group form-group-full">
+          <div class="hcaptcha-wrapper">
+            <div class="h-captcha" data-sitekey="" id="hcaptcha-widget"></div>
+            <span class="form-feedback" id="hcaptcha-error"></span>
+          </div>
+        </div>
+        -->
+
+        <div class="form-group form-group-full">
+          <button type="submit" class="btn btn-primary btn-lg btn-block" data-i18n="submitBtn">Subscribe</button>
+        </div>
+      </div>
+
+      <div id="success-message" class="success-message" role="status" aria-live="polite">
+        <div class="success-check">&#10003;</div>
+        <h3 data-i18n="successTitle">Thank you for subscribing!</h3>
+        <p data-i18n="successMessage">Your registration for the Trek Marathon has been received.</p>
+      </div>
+
+      <div id="error-message" class="error-message" role="alert" aria-live="polite">
+        <div class="error-icon">&#9888;</div>
+        <h3 data-i18n="errorTitle">Submission Failed</h3>
+        <p id="error-message-text" data-i18n="errorMessage">An error occurred. Please try again.</p>
+      </div>
+    </form>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>&copy; <span id="year"></span> Trek Marathon. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="dashboardTitle">TREK - Admin Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="header">
+    <div class="container">
+      <div class="header-inner">
+        <a href="index.html" class="logo" data-i18n="siteTitle">Trek Marathon</a>
+        <div class="controls">
+          <select id="language-switcher" aria-label data-i18n-attr="aria-label">
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+            <option value="ar">العربية</option>
+          </select>
+          <button type="button" class="btn btn-outline btn-sm" id="logout-btn" data-i18n="logoutBtn">Logout</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="dashboard-header">
+      <div>
+        <h2 data-i18n="dashboardTitle">Admin Dashboard - Registered Candidates</h2>
+        <p data-i18n="registeredCandidates">View all registered subscribers and their payment proofs.</p>
+      </div>
+      <div class="dashboard-stats">
+        <div class="stat-card">
+          <span class="stat-value" id="stat-total">0</span>
+          <span class="stat-label" data-i18n="totalCandidates">Total Candidates</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-pending">0</span>
+          <span class="stat-label" data-i18n="pendingCandidates">Pending</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-accepted">0</span>
+          <span class="stat-label" data-i18n="acceptedCandidates">Accepted</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-denied">0</span>
+          <span class="stat-label" data-i18n="deniedCandidates">Denied</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter tabs -->
+    <div class="filter-tabs" role="tablist" aria-label="Filter candidates by status">
+      <button class="filter-tab active" role="tab" aria-selected="true" data-filter="all" data-i18n="filterAll">All</button>
+      <button class="filter-tab" role="tab" aria-selected="false" data-filter="pending" data-i18n="filterPending">Pending</button>
+      <button class="filter-tab" role="tab" aria-selected="false" data-filter="accepted" data-i18n="filterAccepted">Accepted</button>
+      <button class="filter-tab" role="tab" aria-selected="false" data-filter="denied" data-i18n="filterDenied">Denied</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <label for="candidate-search" class="visually-hidden" data-i18n="searchPlaceholder">Search candidates</label>
+        <input type="search" id="candidate-search" class="search-input" placeholder data-i18n-attr="placeholder">
+      </div>
+      <div class="toolbar-actions">
+        <button type="button" class="btn btn-outline" id="print-btn" data-i18n="printList">Print List</button>
+      </div>
+    </div>
+
+    <div class="candidate-list" id="candidate-list">
+      <p class="empty-state" id="empty-state" data-i18n="noCandidates">No candidates found.</p>
+    </div>
+  </main>
+
+  <!-- Candidate Detail Modal -->
+  <div class="modal" id="candidate-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-content">
+      <button class="modal-close" id="modal-close" aria-label data-i18n-attr="aria-label">&#215;</button>
+      <h3 id="modal-title" data-i18n="detailsTitle">Candidate Details</h3>
+      <div class="modal-body">
+        <div class="detail-row">
+          <span class="detail-label" data-i18n="firstName">First Name</span>
+          <span class="detail-value" id="detail-first-name"></span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label" data-i18n="lastName">Last Name</span>
+          <span class="detail-value" id="detail-last-name"></span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label" data-i18n="dobCol">Date of Birth</span>
+          <span class="detail-value" id="detail-dob"></span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label" data-i18n="submittedCol">Submitted On</span>
+          <span class="detail-value" id="detail-submitted"></span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label" data-i18n="statusLabel">Status</span>
+          <span class="detail-value" id="detail-status"></span>
+        </div>
+        <div class="detail-row detail-row-image">
+          <span class="detail-label" data-i18n="paymentProofLabel">Payment Proof</span>
+          <div class="detail-proof">
+            <img id="detail-proof-img" src="" alt="" class="expandable-image">
+            <p id="detail-proof-empty" class="empty-text" data-i18n="noProof">No payment proof uploaded.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modal-close-btn" data-i18n="close">Close</button>
+        <button class="btn btn-success" id="modal-accept-btn" data-i18n="acceptBtn" style="display:none;">Accept</button>
+        <button class="btn btn-danger" id="modal-deny-btn" data-i18n="denyBtn" style="display:none;">Deny</button>
+        <button class="btn btn-warning" id="modal-pending-btn" data-i18n="markPendingBtn" style="display:none;">Mark Pending</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-screen Image Modal -->
+  <div class="modal image-modal" id="image-modal" role="dialog" aria-modal="true" aria-labelledby="image-modal-title">
+    <div class="modal-backdrop" id="image-modal-backdrop"></div>
+    <div class="modal-content image-modal-content">
+      <button class="modal-close" id="image-modal-close" aria-label data-i18n-attr="aria-label">&#215;</button>
+      <img id="fullscreen-image" src="" alt="Payment proof full screen">
+    </div>
+  </div>
+
+  <!-- Print Preview Modal -->
+  <div class="modal" id="print-modal" role="dialog" aria-modal="true" aria-labelledby="print-modal-title">
+    <div class="modal-backdrop" id="print-modal-backdrop"></div>
+    <div class="modal-content print-modal-content">
+      <button class="modal-close" id="print-modal-close" aria-label data-i18n-attr="aria-label">&#215;</button>
+      <h3 id="print-modal-title" data-i18n="printPreview">Print Preview</h3>
+      <div class="print-preview" id="print-preview-content"></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="print-cancel-btn" data-i18n="close">Close</button>
+        <button class="btn btn-primary" id="print-confirm-btn" data-i18n="printBtn">Print</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="container">
+      <p>&copy; <span id="year"></span> Trek Marathon. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>

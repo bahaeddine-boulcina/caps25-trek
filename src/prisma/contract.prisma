@@ -1,0 +1,26 @@
+// use prisma-8
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+enum PaymentStatus {
+  pending
+  accepted
+  denied
+}
+
+model Submission {
+  id            String       @id @default(sql`gen_random_uuid()`)
+  firstName     String
+  lastName      String
+  dateOfBirth   DateTime
+  submittedAt   DateTime     @default(now()) @onCreate(now())
+  paymentProof  String       // Base64 data URL
+  paymentStatus PaymentStatus @default(pending)
+
+  @@index([firstName, lastName])
+  @@index([paymentStatus])
+  @@index([submittedAt])
+}
