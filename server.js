@@ -1,6 +1,6 @@
 /**
  * Trek Marathon - Backend API Server
- * Node.js + Express + Prisma ORM (PostgreSQL)
+ * Node.js + Express + Prisma ORM 8 (PostgreSQL)
  */
 
 import 'dotenv/config';
@@ -10,8 +10,6 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from './src/prisma/db.js';
-// import { db } from './src/prisma/db.js'; // Using .js extension for ES modules
-// import { verifyHcaptcha } from './utils/hcaptcha.js'; // hCaptcha disabled for testing
 
 // Initialize Express app
 const app = express();
@@ -73,32 +71,59 @@ app.get('/api/submissions', async (req, res) => {
     const limitNum = Math.min(100, Math.max(1, parseInt(limit)));
     const skip = (pageNum - 1) * limitNum;
 
-    // Build where clause
+    // Build where clause for Prisma 8 ORM fluent API
     const where = {};
-    
+
     if (status && ['pending', 'accepted', 'denied'].includes(status)) {
       where.paymentStatus = status;
     }
 
-    if (search) {
-      const searchTerm = search.toString().toLowerCase();
-      where.OR = [
-        { firstName: { contains: searchTerm, mode: 'insensitive' } },
-        { lastName: { contains: searchTerm, mode: 'insensitive' } },
-        { dateOfBirth: { equals: new Date(searchTerm) } }, // This won't work well for partial dates
-      ];
+    // Prisma 8 ORM fluent API: .where().limit().offset()
+    let query = db.orm.public.Submission;
+
+    if (Object.keys(where).length > 0) {
+      query = query.where(where);
     }
 
-    // Get total count for pagination
-    const total = await db.orm.public.Submission.count({ where });
+    if (search) {
+      const searchTerm = search.toString().toLowerCase();
+      query = query.or([
+        { firstName: { contains: searchTerm, mode: 'insensitive' } },
+        { lastName: { contains: searchTerm, mode: 'insensitive' } },
+      ]);
+    }
 
-    // Get submissions
-    const submissions = await db.orm.public.Submission.findMany({
-      where,
-      orderBy: { submittedAt: 'desc' },
-      skip,
-      take: limitNum,
-    });
+    query = query.orderBy({ submittedAt: 'desc' });
+
+    // Get total count
+    const totalQuery = db.orm.public.Submission;
+    if (Object.keys(where).length > 0) {
+      // Need to replicate where for count - Prisma 8 count API
+      const countResult = await db.orm.public.Submission.where(where).count();
+      const total = typeof countResult === 'object' && countResult !== null && 'count' in countResult
+        ? countResult.count
+        : Number(countResult);
+
+      const submissions = await query.limit(limitNum).offset(skip);
+
+      res.json({
+        submissions,
+        pagination: {
+          page: pageNum,
+          limit: limitNum,
+          total,
+          totalPages: Math.ceil(total / limitNum),
+        },
+      });
+      return;
+    }
+
+    const totalResult = await db.orm.public.Submission.count();
+    const total = typeof totalResult === 'object' && totalResult !== null && 'count' in totalResult
+      ? totalResult.count
+      : Number(totalResult);
+
+    const submissions = await query.limit(limitNum).offset(skip);
 
     res.json({
       submissions,
@@ -118,9 +143,7 @@ app.get('/api/submissions', async (req, res) => {
 // Get single submission by ID
 app.get('/api/submissions/:id', async (req, res) => {
   try {
-    const submission = await db.orm.public.Submission.findUnique({
-      where: { id: req.params.id },
-    });
+    const submission = await db.orm.public.Submission.where({ id: req.params.id }).first();
 
     if (!submission) {
       return res.status(404).json({ error: 'Submission not found' });
@@ -148,16 +171,6 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
       return res.status(400).json({ error: 'Payment proof image is required' });
     }
 
-    // Verify hCaptcha if configured - DISABLED FOR TESTING
-    /*
-    if (process.env.HCAPTCHA_SECRET_KEY && process.env.HCAPTCHA_SECRET_KEY !== 'your_secret_key_here') {
-      const captchaValid = await verifyHcaptcha(hcaptchaToken);
-      if (!captchaValid) {
-        return res.status(400).json({ error: 'CAPTCHA verification failed' });
-      }
-    }
-    */
-
     // Validate name format
     const nameRegex = /^[A-Za-zÀ-ÿ\u0600-\u06FF\s'-]{2,50}$/;
     if (!nameRegex.test(firstName.trim()) || !nameRegex.test(lastName.trim())) {
@@ -179,27 +192,27 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
       return res.status(400).json({ error: 'You must be at least 8 years old to subscribe.' });
     }
 
-    // Check for duplicates: same firstName + lastName + dateOfBirth + paymentProof
-    // Convert file to base64 for comparison
+    // Convert file to base64 for storage and duplicate check
     const paymentProofBase64 = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-    
-    const existingSubmission = await db.orm.public.Submission.findFirst({
-      where: {
+
+    // Check for duplicates: same firstName + lastName + dob + paymentProof
+    const existingSubmission = await db.orm.public.Submission
+      .where({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         dateOfBirth: dob,
         paymentProof: paymentProofBase64,
-      },
-    });
+      })
+      .first();
 
     if (existingSubmission) {
-      return res.status(409).json({ 
+      return res.status(409).json({
         error: 'A registration with the same name, date of birth, and payment proof already exists.',
         existingId: existingSubmission.id,
       });
     }
 
-    // Create submission
+    // Create submission using Prisma 8 ORM create API
     const submission = await db.orm.public.Submission.create({
       data: {
         firstName: firstName.trim(),
@@ -213,14 +226,14 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
     res.status(201).json(submission);
   } catch (error) {
     console.error('Error creating submission:', error);
-    
+
     if (error instanceof multer.MulterError) {
       if (error.code === 'LIMIT_FILE_SIZE') {
         return res.status(400).json({ error: 'File size exceeds 5MB limit' });
       }
       return res.status(400).json({ error: error.message });
     }
-    
+
     if (error.message.includes('Invalid file type')) {
       return res.status(400).json({ error: error.message });
     }
@@ -238,18 +251,15 @@ app.patch('/api/submissions/:id', async (req, res) => {
       return res.status(400).json({ error: 'Invalid paymentStatus. Must be: pending, accepted, or denied' });
     }
 
-    const submission = await db.orm.public.Submission.findUnique({
-      where: { id: req.params.id },
-    });
-
-    if (!submission) {
+    // Check submission exists using Prisma 8 ORM
+    const existing = await db.orm.public.Submission.where({ id: req.params.id }).first();
+    if (!existing) {
       return res.status(404).json({ error: 'Submission not found' });
     }
 
-    const updated = await db.orm.public.Submission.update({
-      where: { id: req.params.id },
-      data: { paymentStatus },
-    });
+    const updated = await db.orm.public.Submission
+      .where({ id: req.params.id })
+      .patch({ paymentStatus });
 
     res.json(updated);
   } catch (error) {
@@ -261,17 +271,12 @@ app.patch('/api/submissions/:id', async (req, res) => {
 // Delete submission (optional - for admin cleanup)
 app.delete('/api/submissions/:id', async (req, res) => {
   try {
-    const submission = await db.orm.public.Submission.findUnique({
-      where: { id: req.params.id },
-    });
-
-    if (!submission) {
+    const existing = await db.orm.public.Submission.where({ id: req.params.id }).first();
+    if (!existing) {
       return res.status(404).json({ error: 'Submission not found' });
     }
 
-    await db.orm.public.Submission.delete({
-      where: { id: req.params.id },
-    });
+    await db.orm.public.Submission.where({ id: req.params.id }).delete();
 
     res.json({ success: true });
   } catch (error) {
