@@ -1,15 +1,10 @@
 # Trek Marathon API - Dockerfile
-# Multi-stage build for smaller production image
-
-# Base image
 FROM node:20-alpine AS base
 
-# Install dependencies only when needed
+# Install dependencies
 FROM base AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
-
-# Copy package files
 COPY package.json package-lock.json* ./
 RUN npm ci
 
@@ -34,21 +29,29 @@ ENV NODE_ENV=production
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-# Copy built application
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/node_modules ./node_modules
+# Copy application files
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/server.js ./server.js
-COPY --from=builder /app/utils ./utils
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/src ./src
+COPY --from=builder /app/utils ./utils
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/.env.example ./.env.example
+
+# Copy frontend static files (served by Express at root)
+COPY --from=builder /app/index.html ./index.html
+COPY --from=builder /app/dashboard.html ./dashboard.html
+COPY --from=builder /app/login.html ./login.html
+COPY --from=builder /app/style.css ./style.css
+COPY --from=builder /app/script.js ./script.js
+COPY --from=builder /app/dashboard.js ./dashboard.js
+COPY --from=builder /app/login.js ./login.js
 
 # Set correct permissions
 RUN chown -R nextjs:nodejs /app
 USER nextjs
 
-# Expose port
+# Expose port (Render requires 10000)
 EXPOSE 10000
 
 # Start the server
