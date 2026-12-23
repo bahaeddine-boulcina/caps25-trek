@@ -125,9 +125,9 @@ let filePayload = null; // { name, type, size, dataUrl } for the payment proof
 const STORAGE_KEY = "trek_submissions";
 const LANG_KEY = "trek_lang";
 
-// API configuration - change this for production deployment
-// For local development with docker-compose, use: http://localhost:3000
-// For production, use: https://your-api.onrender.com
+// API configuration
+// For local development: http://localhost:3000
+// For production: change to your Render API URL, e.g. https://trek-api.onrender.com
 const API_URL = "http://localhost:3000";
 
 // ---------------------------------------------------------------------------
