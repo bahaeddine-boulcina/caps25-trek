@@ -128,7 +128,8 @@ const LANG_KEY = "trek_lang";
 // API configuration
 // For local development: http://localhost:3000
 // For production: change to your Render API URL, e.g. https://trek-api.onrender.com
-const API_URL = "http://localhost:3000";
+// const API_URL = "http://localhost:3000";
+const API_URL = "https://trek-api-a8h6.onrender.com";
 
 // ---------------------------------------------------------------------------
 // Language helpers

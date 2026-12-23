@@ -164,7 +164,7 @@ const ADMIN_SESSION_KEY = "trek_admin_session";
 // API configuration - change this for production deployment
 // For local development with docker-compose, use: http://localhost:3000
 // For production, use: https://your-api.onrender.com
-const API_URL = "http://localhost:3000";
+const API_URL = "https://trek-api-a8h6.onrender.com";
 
 let currentLang = "en";
 let allSubmissions = [];
