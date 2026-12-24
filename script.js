@@ -341,15 +341,44 @@ form.addEventListener("submit", async (e) => {
 
   if (!(v1 && v2 && v3 && v4)) return;
 
-  // hCaptcha: execute the challenge and wait for its token before submitting
+  // hCaptcha: trigger the challenge and wait for the callback-delivered token
   let captchaToken = null;
   if (hcaptchaConfigured) {
+    const hcaptchaError = document.getElementById("hcaptcha-error");
+    hcaptchaToken = null;
+
     try {
-      captchaToken = await window.hcaptcha.execute();
+      captchaToken = await new Promise((resolve, reject) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            reject(new Error('Captcha verification timed out. Please try again.'));
+          }
+        }, 30000);
+
+        const pollInterval = setInterval(() => {
+          if (hcaptchaToken) {
+            clearInterval(pollInterval);
+            clearTimeout(timeout);
+            settled = true;
+            resolve(hcaptchaToken);
+          }
+        }, 100);
+
+        // Trigger the challenge (the render callback populates hcaptchaToken)
+        try {
+          window.hcaptcha.execute();
+        } catch (err) {
+          clearInterval(pollInterval);
+          clearTimeout(timeout);
+          settled = true;
+          reject(err);
+        }
+      });
     } catch (err) {
-      const hcaptchaError = document.getElementById("hcaptcha-error");
       if (hcaptchaError) {
-        hcaptchaError.textContent = "Please complete the CAPTCHA challenge.";
+        hcaptchaError.textContent = err.message || "Please complete the CAPTCHA challenge.";
         hcaptchaError.classList.add("visible");
       }
       return;
@@ -363,7 +392,7 @@ form.addEventListener("submit", async (e) => {
   formData.append("lastName", document.getElementById("last-name").value.trim());
   formData.append("dateOfBirth", dob);
   formData.append("paymentProof", fileInput.files[0]);
-  if (captchaToken) formData.append("hcaptchaToken", captchaToken);
+  if (hcaptchaToken) formData.append("hcaptchaToken", hcaptchaToken);
 
   // UI: disable button, show loading
   submitBtn.disabled = true;
