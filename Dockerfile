@@ -8,11 +8,6 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 
-# Generate Prisma client
-COPY prisma.config.ts ./
-COPY src/prisma/ ./src/prisma/
-RUN npx prisma contract emit
-
 # Build stage
 FROM base AS builder
 WORKDIR /app
@@ -35,7 +30,6 @@ COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/utils ./utils
-COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/.env.example ./.env.example
 
 # Copy frontend static files (served by Express at root)
