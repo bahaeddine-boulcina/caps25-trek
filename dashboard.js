@@ -563,7 +563,7 @@ async function updateSubmissionStatus(status) {
     if (idx !== -1) allSubmissions[idx].paymentStatus = status;
 
     closeModal();
-    updateStats();
+    loadStats();
     render();
   } catch (error) {
     console.error("Failed to update status:", error);
