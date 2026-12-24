@@ -522,10 +522,17 @@ async function createChargilyCheckout({ firstName, lastName, dateOfBirth, amount
     }),
   });
 
-  const data = await response.json();
+  const responseText = await response.text();
+
+  let data;
+  try {
+    data = JSON.parse(responseText);
+  } catch (parseError) {
+    throw new Error(`Chargily API returned unexpected response (HTTP ${response.status}): ${responseText.substring(0, 200)}`);
+  }
 
   if (!response.ok || !data.id) {
-    throw new Error(data.error || data.message || 'Failed to create Chargily checkout');
+    throw new Error(data.error || data.message || `Chargily API error (HTTP ${response.status})`);
   }
 
   return data;
