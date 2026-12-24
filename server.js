@@ -110,12 +110,12 @@ app.get('/api/submissions', async (req, res) => {
     const querySql = `
       SELECT
         id,
-        first_name AS firstName,
-        last_name AS lastName,
-        date_of_birth AS dateOfBirth,
-        submitted_at AS submittedAt,
-        payment_proof AS paymentProof,
-        payment_status AS paymentStatus
+        first_name AS "firstName",
+        last_name AS "lastName",
+        date_of_birth AS "dateOfBirth",
+        submitted_at AS "submittedAt",
+        payment_proof AS "paymentProof",
+        payment_status AS "paymentStatus"
       FROM submission
       ${whereSql}
       ORDER BY submitted_at DESC
@@ -158,12 +158,12 @@ app.get('/api/submissions/:id', async (req, res) => {
     const result = await pool.query(
       `SELECT
         id,
-        first_name AS firstName,
-        last_name AS lastName,
-        date_of_birth AS dateOfBirth,
-        submitted_at AS submittedAt,
-        payment_proof AS paymentProof,
-        payment_status AS paymentStatus
+        first_name AS "firstName",
+        last_name AS "lastName",
+        date_of_birth AS "dateOfBirth",
+        submitted_at AS "submittedAt",
+        payment_proof AS "paymentProof",
+        payment_status AS "paymentStatus"
       FROM submission
       WHERE id = $1
       LIMIT 1`,
@@ -244,12 +244,12 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING
          id,
-         first_name AS firstName,
-         last_name AS lastName,
-         date_of_birth AS dateOfBirth,
-         submitted_at AS submittedAt,
-         payment_proof AS paymentProof,
-         payment_status AS paymentStatus`,
+         first_name AS "firstName",
+         last_name AS "lastName",
+         date_of_birth AS "dateOfBirth",
+         submitted_at AS "submittedAt",
+         payment_proof AS "paymentProof",
+         payment_status AS "paymentStatus"`,
       [id, firstName.trim(), lastName.trim(), dob, now, paymentProofBase64, 'pending']
     );
 
@@ -287,12 +287,12 @@ app.patch('/api/submissions/:id', async (req, res) => {
        WHERE id = $2
        RETURNING
          id,
-         first_name AS firstName,
-         last_name AS lastName,
-         date_of_birth AS dateOfBirth,
-         submitted_at AS submittedAt,
-         payment_proof AS paymentProof,
-         payment_status AS paymentStatus`,
+         first_name AS "firstName",
+         last_name AS "lastName",
+         date_of_birth AS "dateOfBirth",
+         submitted_at AS "submittedAt",
+         payment_proof AS "paymentProof",
+         payment_status AS "paymentStatus"`,
       [paymentStatus, req.params.id]
     );
 
