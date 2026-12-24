@@ -143,7 +143,7 @@ const API_URL = "https://trek-api-a8h6.onrender.com";
 // hCaptcha public site key (safe to expose in the frontend — it only configures
 // the widget; the secret key never leaves the server).
 // Set your real key from https://hcaptcha.com before enabling in production.
-const HCAPTCHA_SITE_KEY = "";
+const HCAPTCHA_SITE_KEY = "c0ac9932-a83e-404c-af9c-626eeef0f980";
 
 // hCaptcha state
 let hcaptchaToken = null;      // token returned by the widget after verification
