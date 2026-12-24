@@ -756,11 +756,11 @@ function doPrint() {
     </head>
     <body>
       ${printPreviewContent.innerHTML}
-      <script>window.onload = () => window.print();<\/script>
     </body>
     </html>
   `);
   printWindow.document.close();
+  printWindow.onload = () => printWindow.print();
 }
 
 printBtn.addEventListener("click", openPrintModal);

@@ -12,7 +12,7 @@ const translations = {
   en: {
     siteTitle: "TREK",
     pageTitle: "TREK",
-    heroDesc: "Fill in the form below to register for the trek marathon. Please attach your payment proof.",
+    heroDesc: "Fill in the form below to register for the trek marathon and pay with Edahabia.",
     adminLink: "Admin Dashboard",
     langAria: "Choose language",
 
@@ -23,16 +23,16 @@ const translations = {
     dobMonth: "Month",
     dobYear: "Year",
     dateFormatHint: "Format: DD-MM-YYYY",
-    paymentProof: "Payment Proof",
-    chooseFile: "Choose file",
-    submitBtn: "Subscribe",
+    paymentAmount: "Payment Amount",
+    payWithChargily: "Pay with Edahabia",
+    payBtn: "Subscribe",
 
     successTitle: "Thank you for subscribing!",
-    successMessage: "Your registration for the Trek Marathon has been received.",
+    successMessage: "Your registration for the Trek Marathon has been received. Your payment is being verified.",
 
     errorTitle: "Submission Failed",
     errorMessage: "An error occurred. Please try again.",
-    errorDuplicate: "A registration with the same name, date of birth, and payment proof already exists.",
+    errorDuplicate: "A registration with this name and date of birth is already accepted.",
 
     errFirstNameRequired: "Please enter your first name.",
     errFirstNameFormat: "First name must contain only letters, spaces, hyphens, or apostrophes.",
@@ -43,14 +43,13 @@ const translations = {
     errDobRequired: "Please enter your date of birth.",
     errDobPast: "Date of birth must be in the past.",
     errDobAge: "You must be at least 8 years old to subscribe.",
-    errPaymentRequired: "Please upload your payment proof.",
-    errPaymentImage: "Please upload a valid image file (JPG, PNG, WEBP).",
-    errPaymentSize: "Payment proof image must be smaller than 5 MB.",
+    errPaymentRequired: "Please enter a payment amount.",
+    errPaymentInvalid: "Please enter a valid amount.",
   },
   fr: {
     siteTitle: "TREK",
     pageTitle: "TREK",
-    heroDesc: "Remplissez le formulaire ci-dessous pour vous inscrire au marathon trek. Veuillez joindre votre preuve de paiement.",
+    heroDesc: "Remplissez le formulaire ci-dessous pour vous inscrire au marathon trek et payez avec Edahabia.",
     adminLink: "Tableau de bord administrateur",
     langAria: "Choisir la langue",
 
@@ -61,16 +60,16 @@ const translations = {
     dobMonth: "Mois",
     dobYear: "Année",
     dateFormatHint: "Format : JJ-MM-AAAA",
-    paymentProof: "Preuve de paiement",
-    chooseFile: "Choisir un fichier",
-    submitBtn: "S'inscrire",
+    paymentAmount: "Montant du paiement",
+    payWithChargily: "Payer avec Edahabia",
+    payBtn: "S'inscrire",
 
     successTitle: "Merci pour votre inscription !",
-    successMessage: "Votre inscription au Marathon Trek a été enregistrée.",
+    successMessage: "Votre inscription au Marathon Trek a été enregistrée. Votre paiement est en cours de vérification.",
 
     errorTitle: "Échec de l'inscription",
     errorMessage: "Une erreur est survenue. Veuillez réessayer.",
-    errorDuplicate: "Une inscription avec le même nom, date de naissance et preuve de paiement existe déjà.",
+    errorDuplicate: "Une inscription avec ce nom et cette date de naissance est déjà acceptée.",
 
     errFirstNameRequired: "Veuillez entrer votre prénom.",
     errFirstNameFormat: "Le prénom doit contenir uniquement des lettres, espaces, tirets ou apostrophes.",
@@ -81,14 +80,13 @@ const translations = {
     errDobRequired: "Veuillez entrer votre date de naissance.",
     errDobPast: "La date de naissance doit être dans le passé.",
     errDobAge: "Vous devez avoir au moins 8 ans pour vous inscrire.",
-    errPaymentRequired: "Veuillez téléverser votre preuve de paiement.",
-    errPaymentImage: "Veuillez téléverser un fichier image valide (JPG, PNG, WEBP).",
-    errPaymentSize: "L'image de preuve de paiement doit faire moins de 5 Mo.",
+    errPaymentRequired: "Veuillez entrer un montant de paiement.",
+    errPaymentInvalid: "Veuillez entrer un montant valide.",
   },
   ar: {
     siteTitle: "TREK",
     pageTitle: "TREK",
-    heroDesc: "يرجى ملء النموذج أدناه للتسجيل في ماراثون التريك. يجب إرفاق إثبات الدفع.",
+    heroDesc: "يرجى ملء النموذج أدناه للتسجيل في ماراثون التريك والدفع عبر إدهابيا.",
     adminLink: "لوحة تحكم المسؤول",
     langAria: "اختر اللغة",
 
@@ -99,16 +97,16 @@ const translations = {
     dobMonth: "الشهر",
     dobYear: "السنة",
     dateFormatHint: "التنسيق: يي-مما-يييي",
-    paymentProof: "إثبات الدفع",
-    chooseFile: "اختر ملفًا",
-    submitBtn: "اشتراك",
+    paymentAmount: "مبلغ الدفع",
+    payWithChargily: "الدفع عبر إدهابيا",
+    payBtn: "اشتراك",
 
     successTitle: "شكرًا على اشتراكك!",
-    successMessage: "تم استلام تسجيلك في ماراثون التريك بنجاح.",
+    successMessage: "تم استلام تسجيلك في ماراثون التريك. يتم التحقق من دفعتك.",
 
     errorTitle: "فشل التسجيل",
     errorMessage: "حدث خطأ. يرجى المحاولة مرة أخرى.",
-    errorDuplicate: "يوجد تسجيل بالفعل بنفس الاسم وتاريخ الميلاد وإثبات الدفع.",
+    errorDuplicate: "يوجد تسجيل بالفعل بنفس الاسم وتاريخ الميلاد مقبول.",
 
     errFirstNameRequired: "الرجاء إدخال الاسم الأول.",
     errFirstNameFormat: "يجب أن يحتوي الاسم الأول على حروف ومسافات وشرطات فقط.",
@@ -119,9 +117,8 @@ const translations = {
     errDobRequired: "الرجاء إدخال تاريخ الميلاد.",
     errDobPast: "يجب أن يكون تاريخ الميلاد في الماضي.",
     errDobAge: "يجب أن لا يقل عمرك عن 8 سنوات للاشتراك.",
-    errPaymentRequired: "الرجاء تحميل إثبات الدفع.",
-    errPaymentImage: "الرجاء تحميل ملف صورة صالح (JPG, PNG, WEBP).",
-    errPaymentSize: "يجب أن تكون صورة إثبات الدفع أصغر من 5 ميغابايت.",
+    errPaymentRequired: "الرجاء إدخال مبلغ الدفع.",
+    errPaymentInvalid: "الرجاء إدخال مبلغ صالح.",
   },
 };
 
@@ -129,7 +126,6 @@ const translations = {
 // State
 // ---------------------------------------------------------------------------
 let currentLang = "en";
-let filePayload = null; // { name, type, size, dataUrl } for the payment proof
 
 const STORAGE_KEY = "trek_submissions";
 const LANG_KEY = "trek_lang";
@@ -139,6 +135,9 @@ const LANG_KEY = "trek_lang";
 // For production: change to your Render API URL, e.g. https://trek-api.onrender.com
 // const API_URL = "http://localhost:3000";
 const API_URL = "https://trek-api-a8h6.onrender.com";
+
+// Chargily configuration
+const CHARGILY_MODE = "test"; // Change to "live" for production
 
 // hCaptcha public site key (safe to expose in the frontend — it only configures
 // the widget; the secret key never leaves the server).
@@ -265,79 +264,32 @@ function validateLastName() {
   return true;
 }
 
-function validatePayment() {
-  if (!filePayload) {
-    showError("payment-proof", t("errPaymentRequired"));
+function validatePaymentAmount() {
+  const input = document.getElementById("payment-amount");
+  const val = parseInt(input.value, 10);
+  const err = document.getElementById("payment-amount-error");
+  if (!input.value || isNaN(val) || val < 100) {
+    showError("payment-amount", t("errPaymentRequired"));
     return false;
   }
-  const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
-  if (!allowed.includes(filePayload.type)) {
-    showError("payment-proof", t("errPaymentImage"));
-    return false;
-  }
-  if (filePayload.size > 5 * 1024 * 1024) {
-    showError("payment-proof", t("errPaymentSize"));
-    return false;
-  }
-  showSuccess("payment-proof");
+  showSuccess("payment-amount");
   return true;
 }
 
 // ---------------------------------------------------------------------------
-// File handling
-// ---------------------------------------------------------------------------
-const fileInput = document.getElementById("payment-proof");
-const fileBtn = document.querySelector('.file-input-btn[for="payment-proof"]');
-const fileNameDisplay = document.getElementById("file-name");
-
-// Ensure clicking the visible button triggers the hidden file input
-if (fileBtn && fileInput) {
-  fileBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    fileInput.click();
-  });
-}
-
-fileInput.addEventListener("change", (e) => {
-  const file = e.target.files[0];
-  if (!file) {
-    filePayload = null;
-    if (fileNameDisplay) fileNameDisplay.textContent = "";
-    clearFeedback("payment-proof");
-    return;
-  }
-
-  // Read as data URL so we can store a preview in localStorage
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    filePayload = {
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      dataUrl: ev.target.result,
-    };
-    if (fileNameDisplay) fileNameDisplay.textContent = file.name;
-    clearFeedback("payment-proof");
-  };
-  reader.readAsDataURL(file);
-});
-
-// ---------------------------------------------------------------------------
-// Form submission
+// Form submission - creates Chargily checkout then redirects to pay
 // ---------------------------------------------------------------------------
 const form = document.getElementById("subscription-form");
+const chargilyPayBtn = document.getElementById("chargily-pay-btn");
 const successMessage = document.getElementById("success-message");
 const errorMessage = document.getElementById("error-message");
 const errorMessageText = document.getElementById("error-message-text");
-const submitBtn = form.querySelector('button[type="submit"]');
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-
+async function createCheckout() {
   const v1 = validateFirstName();
   const v2 = validateLastName();
   const v3 = validateDob();
-  const v4 = validatePayment();
+  const v4 = validatePaymentAmount();
 
   if (!(v1 && v2 && v3 && v4)) return;
 
@@ -385,66 +337,60 @@ form.addEventListener("submit", async (e) => {
     }
   }
 
-  // Prepare form data for API
   const dob = getSelectedDob();
-  const formData = new FormData();
-  formData.append("firstName", document.getElementById("first-name").value.trim());
-  formData.append("lastName", document.getElementById("last-name").value.trim());
-  formData.append("dateOfBirth", dob);
-  formData.append("paymentProof", fileInput.files[0]);
-  if (hcaptchaToken) formData.append("hcaptchaToken", hcaptchaToken);
+  const amount = parseInt(document.getElementById("payment-amount").value, 10);
 
-  // UI: disable button, show loading
-  submitBtn.disabled = true;
-  submitBtn.textContent = "Submitting...";
-  hideMessages();
+  const chargilyError = document.getElementById("chargily-error");
+  chargilyError.textContent = "";
+  chargilyError.classList.remove("visible");
 
   try {
-    const response = await fetch(`${API_URL}/api/submissions`, {
+    const response = await fetch(`${API_URL}/api/payments/checkout`, {
       method: "POST",
-      body: formData,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        firstName: document.getElementById("first-name").value.trim(),
+        lastName: document.getElementById("last-name").value.trim(),
+        dateOfBirth: dob,
+        amount,
+      }),
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      // Handle specific errors
       if (response.status === 409) {
         throw new Error(data.error || t("errorDuplicate"));
       }
       throw new Error(data.error || t("errorMessage"));
     }
 
-    // Success!
-    console.log("Subscription saved:", data);
-
-    // Reset form
-    form.reset();
-    filePayload = null;
-    hcaptchaToken = null;
-    if (fileNameDisplay) fileNameDisplay.textContent = "";
-    // hCaptcha tokens are single-use; reset so the next submit gets a fresh challenge
-    ["first-name", "last-name", "date-of-birth", "payment-proof"].forEach((id) => {
-      const input = document.getElementById(id);
-      if (input) input.classList.remove("error", "success");
-    });
-
-    successMessage.classList.add("visible");
-    successMessage.scrollIntoView({ behavior: "smooth", block: "center" });
-
-    setTimeout(() => {
-      successMessage.classList.remove("visible");
-    }, 6000);
+    if (data.checkoutUrl) {
+      // Redirect to Chargily payment page
+      window.location.href = data.checkoutUrl;
+    } else if (data.message) {
+      // Pending registration exists, show message
+      chargilyError.textContent = data.message;
+      chargilyError.classList.add("visible");
+    } else {
+      throw new Error(t("errorMessage"));
+    }
 
   } catch (error) {
-    console.error("Submission error:", error);
-    errorMessageText.textContent = error.message;
-    errorMessage.classList.add("visible");
-    errorMessage.scrollIntoView({ behavior: "smooth", block: "center" });
-  } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = t("submitBtn");
+    console.error("Checkout error:", error);
+    chargilyError.textContent = error.message;
+    chargilyError.classList.add("visible");
   }
+}
+
+chargilyPayBtn.addEventListener("click", createCheckout);
+
+// ---------------------------------------------------------------------------
+// Form submission (Enter key) - same as clicking pay button
+// ---------------------------------------------------------------------------
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  createCheckout();
 });
 
 function hideMessages() {

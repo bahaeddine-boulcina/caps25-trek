@@ -7,12 +7,19 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { Pool } from 'pg';
 import crypto from 'crypto';
 import { verifyHcaptcha } from './utils/hcaptcha.js';
+
+// Chargily configuration
+const CHARGILY_API_KEY = process.env.CHARGILY_API_KEY || '';
+const CHARGILY_MODE = process.env.CHARGILY_MODE || 'test'; // 'test' or 'live'
+const CHARGILY_PRICE_ID = process.env.CHARGILY_PRICE_ID || ''; // Pre-created price in Chargily dashboard
+const CHARGILY_SUCCESS_URL = process.env.CHARGILY_SUCCESS_URL || 'https://caps25-trek.vercel.app/success';
+const CHARGILY_FAILURE_URL = process.env.CHARGILY_FAILURE_URL || 'https://caps25-trek.vercel.app/failure';
+const CHARGILY_API_BASE = CHARGILY_MODE === 'live' ? 'https://api.chargily.com' : 'https://api.test.chargily.com';
 
 // Initialize Express app
 const app = express();
@@ -110,24 +117,6 @@ function rateLimit(req, res, next) {
 
   next();
 }
-
-// Multer file upload configuration (memory storage for base64 conversion)
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB limit
-  },
-  fileFilter: (req, file, cb) => {
-    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    const allowedExts = ['.jpg', '.jpeg', '.png', '.webp'];
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    if (allowedMimes.includes(file.mimetype) && allowedExts.includes(ext)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Invalid file type. Only JPEG, PNG, and WEBP images are allowed.'), false);
-    }
-  }
-});
 
 // Password hashing with pbkdf2 + random salt (built into Node, no extra dependency).
 // The pepper (SESSION_SECRET) is mixed in as an additional secret input.
@@ -495,6 +484,208 @@ app.get('/api/health', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Chargily helper: create checkout session
+// ---------------------------------------------------------------------------
+async function createChargilyCheckout({ firstName, lastName, dateOfBirth, amount }) {
+  if (!CHARGILY_API_KEY) {
+    throw new Error('Chargily API key not configured');
+  }
+  if (!CHARGILY_PRICE_ID) {
+    throw new Error('Chargily price ID not configured');
+  }
+
+  const response = await fetch(`${CHARGILY_API_BASE}/v1/checkout`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${CHARGILY_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      items: [
+        {
+          price_id: CHARGILY_PRICE_ID,
+          quantity: 1,
+        },
+      ],
+      success_url: CHARGILY_SUCCESS_URL,
+      failure_url: CHARGILY_FAILURE_URL,
+      payment_method: 'edahabia',
+      locale: 'en',
+      metadata: {
+        first_name: firstName,
+        last_name: lastName,
+        date_of_birth: dateOfBirth,
+      },
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !data.id) {
+    throw new Error(data.error || data.message || 'Failed to create Chargily checkout');
+  }
+
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Chargily checkout creation - public route
+// ---------------------------------------------------------------------------
+app.post('/api/payments/checkout', rateLimit, express.json(), async (req, res) => {
+  try {
+    const { firstName, lastName, dateOfBirth, amount } = req.body || {};
+
+    if (!firstName || !lastName || !dateOfBirth) {
+      return res.status(400).json({ error: 'Missing required fields: firstName, lastName, dateOfBirth' });
+    }
+
+    // Validate name format
+    const nameRegex = /^[A-Za-zÀ-ÿ\u0600-\u06FF\s'-]{2,50}$/;
+    if (!nameRegex.test(firstName.trim()) || !nameRegex.test(lastName.trim())) {
+      return res.status(400).json({ error: 'Invalid name format' });
+    }
+
+    // Validate date of birth
+    const dob = new Date(dateOfBirth);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (isNaN(dob) || dob > today) {
+      return res.status(400).json({ error: 'Date of birth must be a valid date in the past' });
+    }
+
+    const ageMs = today - dob;
+    const ageYears = ageMs / (1000 * 60 * 60 * 24 * 365.25);
+    if (ageYears < 8) {
+      return res.status(400).json({ error: 'You must be at least 8 years old to subscribe' });
+    }
+
+    // Check for duplicate (same name + DOB, regardless of payment status)
+    const existing = await pool.query(
+      `SELECT id, payment_status, chargily_checkout_id FROM submission
+       WHERE first_name = $1 AND last_name = $2 AND date_of_birth = $3
+       LIMIT 1`,
+      [firstName.trim(), lastName.trim(), dob]
+    );
+
+    if (existing.rows.length > 0) {
+      const sub = existing.rows[0];
+      // If there's already an accepted submission, reject
+      if (sub.payment_status === 'accepted') {
+        return res.status(409).json({
+          error: 'A registration with this name and date of birth is already accepted.',
+          existingId: sub.id,
+        });
+      }
+      // If there's a pending submission with a checkout, return its checkout URL
+      if (sub.chargily_checkout_id) {
+        return res.json({
+          submissionId: sub.id,
+          checkoutUrl: null, // frontend should re-redirect to existing checkout
+          message: 'A pending registration already exists. Please complete the payment.',
+        });
+      }
+    }
+
+    // Create Chargily checkout session
+    let chargilyData;
+    try {
+      chargilyData = await createChargilyCheckout({ firstName, lastName, dateOfBirth, amount });
+    } catch (err) {
+      console.error('Chargily checkout error:', err);
+      return res.status(500).json({ error: 'Failed to create payment session', details: err.message });
+    }
+
+    const id = crypto.randomUUID();
+    const now = new Date();
+
+    // Create submission as pending with Chargily checkout ID
+    const insertResult = await pool.query(
+      `INSERT INTO submission (id, first_name, last_name, date_of_birth, submitted_at, payment_status, chargily_checkout_id, chargily_amount)
+       VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)
+       RETURNING
+         id,
+         first_name AS "firstName",
+         last_name AS "lastName",
+         date_of_birth AS "dateOfBirth",
+         submitted_at AS "submittedAt",
+         payment_status AS "paymentStatus",
+         chargily_checkout_id AS "chargilyCheckoutId"`,
+      [id, firstName.trim(), lastName.trim(), dob, now, chargilyData.id, amount]
+    );
+
+    res.status(201).json({
+      submissionId: id,
+      checkoutUrl: chargilyData.checkout_url || chargilyData.url,
+      submission: insertResult.rows[0],
+    });
+  } catch (error) {
+    console.error('Error creating checkout:', error);
+    res.status(500).json({ error: 'Failed to create payment session', details: error.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Chargily webhook - handles payment status updates
+// ---------------------------------------------------------------------------
+app.post('/api/webhooks/chargily', express.json(), async (req, res) => {
+  try {
+    const { event, data } = req.body || {};
+
+    // Chargily sends events like 'payment.paid', 'payment.failed', 'checkout.completed'
+    const checkoutId = data?.checkout_id || data?.id;
+    const paymentId = data?.payment_id || data?.id;
+    const paymentStatus = data?.status || data?.payment_status;
+
+    if (!checkoutId) {
+      return res.status(400).json({ error: 'Missing checkout_id' });
+    }
+
+    // Find the submission by Chargily checkout ID
+    const result = await pool.query(
+      'SELECT id, payment_status FROM submission WHERE chargily_checkout_id = $1',
+      [checkoutId]
+    );
+
+    if (result.rows.length === 0) {
+      console.warn(`Chargily webhook: no submission found for checkout ${checkoutId}`);
+      return res.status(404).json({ error: 'Submission not found' });
+    }
+
+    const submission = result.rows[0];
+
+    // Determine new status based on Chargily event
+    let newStatus;
+    if (paymentStatus === 'paid' || event === 'payment.paid' || event === 'checkout.completed') {
+      newStatus = 'accepted';
+    } else if (paymentStatus === 'failed' || event === 'payment.failed' || event === 'checkout.failed') {
+      newStatus = 'denied';
+    } else {
+      // Unknown status, ignore
+      return res.status(200).json({ received: true });
+    }
+
+    // Only update if status is changing
+    if (submission.payment_status === newStatus) {
+      return res.status(200).json({ received: true, status: newStatus });
+    }
+
+    await pool.query(
+      `UPDATE submission
+       SET payment_status = $1, chargily_payment_id = $2, chargily_paid_at = NOW()
+       WHERE chargily_checkout_id = $3`,
+      [newStatus, paymentId, checkoutId]
+    );
+
+    console.log(`💰 Chargily webhook: submission ${submission.id} updated to ${newStatus} (checkout ${checkoutId})`);
+    res.status(200).json({ received: true, status: newStatus });
+  } catch (error) {
+    console.error('Chargily webhook error:', error);
+    res.status(500).json({ error: 'Webhook processing failed' });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Submission routes (public read, protected write)
 // ---------------------------------------------------------------------------
 
@@ -615,10 +806,11 @@ app.get('/api/submissions/:id', requireAuth, async (req, res) => {
 });
 
 // Create new submission (rate limited, public)
-app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (req, res) => {
+// Note: With Chargily integration, submissions are created via /api/payments/checkout.
+// This endpoint is kept for compatibility but no longer requires payment proof.
+app.post('/api/submissions', rateLimit, express.json(), async (req, res) => {
   try {
-    const { firstName, lastName, dateOfBirth, hcaptchaToken } = req.body;
-    const file = req.file;
+    const { firstName, lastName, dateOfBirth, hcaptchaToken } = req.body || {};
 
     // hCaptcha verification (fail closed when configured)
     const hcaptchaConfigured =
@@ -637,10 +829,6 @@ app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (re
 
     if (!firstName || !lastName || !dateOfBirth) {
       return res.status(400).json({ error: 'Missing required fields: firstName, lastName, dateOfBirth' });
-    }
-
-    if (!file) {
-      return res.status(400).json({ error: 'Payment proof image is required' });
     }
 
     const nameRegex = /^[A-Za-zÀ-ÿ\u0600-\u06FF\s'-]{2,50}$/;
@@ -662,19 +850,18 @@ app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (re
       return res.status(400).json({ error: 'You must be at least 8 years old to subscribe' });
     }
 
-    const paymentProofBase64 = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-
-    const existingResult = await pool.query(
-      `SELECT * FROM submission
-       WHERE first_name = $1 AND last_name = $2 AND date_of_birth = $3 AND payment_proof = $4
+    // Check for duplicate (same name + DOB with accepted status)
+    const existing = await pool.query(
+      `SELECT id, payment_status FROM submission
+       WHERE first_name = $1 AND last_name = $2 AND date_of_birth = $3
        LIMIT 1`,
-      [firstName.trim(), lastName.trim(), dob, paymentProofBase64]
+      [firstName.trim(), lastName.trim(), dob]
     );
 
-    if (existingResult.rows.length > 0) {
+    if (existing.rows.length > 0 && existing.rows[0].payment_status === 'accepted') {
       return res.status(409).json({
-        error: 'A registration with the same name, date of birth, and payment proof already exists.',
-        existingId: existingResult.rows[0].id,
+        error: 'A registration with this name and date of birth is already accepted.',
+        existingId: existing.rows[0].id,
       });
     }
 
@@ -682,34 +869,21 @@ app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (re
     const now = new Date();
 
     const insertResult = await pool.query(
-      `INSERT INTO submission (id, first_name, last_name, date_of_birth, submitted_at, payment_proof, payment_status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO submission (id, first_name, last_name, date_of_birth, submitted_at, payment_status)
+       VALUES ($1, $2, $3, $4, $5, 'pending')
        RETURNING
          id,
          first_name AS "firstName",
          last_name AS "lastName",
          date_of_birth AS "dateOfBirth",
          submitted_at AS "submittedAt",
-         payment_proof AS "paymentProof",
          payment_status AS "paymentStatus"`,
-      [id, firstName.trim(), lastName.trim(), dob, now, paymentProofBase64, 'pending']
+      [id, firstName.trim(), lastName.trim(), dob, now]
     );
 
     res.status(201).json(insertResult.rows[0]);
   } catch (error) {
     console.error('Error creating submission:', error);
-
-    if (error instanceof multer.MulterError) {
-      if (error.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'File size exceeds 5MB limit' });
-      }
-      return res.status(400).json({ error: 'File upload error' });
-    }
-
-    if (error.message && error.message.includes('Invalid file type')) {
-      return res.status(400).json({ error: 'Invalid file type' });
-    }
-
     res.status(500).json({ error: 'Failed to create submission' });
   }
 });

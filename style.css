@@ -836,6 +836,10 @@ p {
   min-width: 70px;
 }
 
+.hidden {
+  display: none !important;
+}
+
 .btn-view {
   background: transparent;
   border: 1px solid var(--color-brand);
