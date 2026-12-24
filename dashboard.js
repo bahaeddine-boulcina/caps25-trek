@@ -57,6 +57,8 @@ const translations = {
     accepted: "Accepted",
     denied: "Denied",
     pending: "Pending",
+    prev: "Prev",
+    next: "Next",
     logoutBtn: "Logout",
   },
   fr: {
@@ -105,6 +107,8 @@ const translations = {
     accepted: "Accepté",
     denied: "Refusé",
     pending: "En attente",
+    prev: "Préc.",
+    next: "Suiv.",
     logoutBtn: "Déconnexion",
   },
   ar: {
@@ -153,6 +157,8 @@ const translations = {
     accepted: "مقبول",
     denied: "مرفوض",
     pending: "قيد الانتظار",
+    prev: "السابق",
+    next: "التالي",
     logoutBtn: "تسجيل الخروج",
   },
 };
@@ -170,7 +176,12 @@ let currentLang = "en";
 let allSubmissions = [];
 let currentFilter = "all";
 let currentSearch = "";
+let currentPage = 1;
+let totalPages = 1;
+let totalCount = 0;
+let stats = { total: 0, pending: 0, accepted: 0, denied: 0 };
 let selectedSubmission = null;
+let pollInterval = null;
 
 // ---------------------------------------------------------------------------
 // Language helpers
@@ -258,41 +269,63 @@ function logoutAdmin() {
 // ---------------------------------------------------------------------------
 // Data loading
 // ---------------------------------------------------------------------------
+async function loadStats() {
+  try {
+    const response = await fetch(`${API_URL}/api/submissions/stats`);
+    if (!response.ok) throw new Error("Failed to fetch stats");
+    stats = await response.json();
+
+    const statTotal = document.getElementById("stat-total");
+    const statPending = document.getElementById("stat-pending");
+    const statAccepted = document.getElementById("stat-accepted");
+    const statDenied = document.getElementById("stat-denied");
+
+    if (statTotal) statTotal.textContent = stats.total;
+    if (statPending) statPending.textContent = stats.pending;
+    if (statAccepted) statAccepted.textContent = stats.accepted;
+    if (statDenied) statDenied.textContent = stats.denied;
+  } catch (e) {
+    console.warn("Failed to fetch stats", e);
+  }
+}
+
 async function loadSubmissions() {
   try {
     const params = new URLSearchParams();
     if (currentFilter !== "all") params.append("status", currentFilter);
     if (currentSearch) params.append("search", currentSearch);
-    params.append("limit", "200");
+    params.append("page", currentPage);
+    params.append("limit", "10");
 
     const response = await fetch(`${API_URL}/api/submissions?${params.toString()}`);
     if (!response.ok) throw new Error("Failed to fetch submissions");
 
     const data = await response.json();
     allSubmissions = data.submissions || [];
+    totalPages = data.pagination?.totalPages || 1;
+    totalCount = data.pagination?.total || 0;
+    currentPage = data.pagination?.page || 1;
   } catch (e) {
     allSubmissions = [];
     console.warn("Failed to fetch submissions", e);
   }
-  updateStats();
   render();
 }
 
-function updateStats() {
-  const total = allSubmissions.length;
-  const pending = allSubmissions.filter(s => s.paymentStatus === "pending").length;
-  const accepted = allSubmissions.filter(s => s.paymentStatus === "accepted").length;
-  const denied = allSubmissions.filter(s => s.paymentStatus === "denied").length;
+function startPolling() {
+  if (pollInterval) clearInterval(pollInterval);
+  // Poll every 5 seconds for new submissions
+  pollInterval = setInterval(async () => {
+    await loadStats();
+    await loadSubmissions();
+  }, 5000);
+}
 
-  const statTotal = document.getElementById("stat-total");
-  const statPending = document.getElementById("stat-pending");
-  const statAccepted = document.getElementById("stat-accepted");
-  const statDenied = document.getElementById("stat-denied");
-
-  if (statTotal) statTotal.textContent = total;
-  if (statPending) statPending.textContent = pending;
-  if (statAccepted) statAccepted.textContent = accepted;
-  if (statDenied) statDenied.textContent = denied;
+function stopPolling() {
+  if (pollInterval) {
+    clearInterval(pollInterval);
+    pollInterval = null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -354,10 +387,6 @@ function render() {
     });
   }
 
-  // Update stats based on filtered results
-  const statTotal = document.getElementById("stat-total");
-  if (statTotal) statTotal.textContent = filtered.length;
-
   // Clear list
   candidateList.innerHTML = "";
 
@@ -415,6 +444,30 @@ function render() {
 
     candidateList.appendChild(card);
   });
+
+  // Pagination controls
+  const paginationContainer = document.getElementById("pagination-controls");
+  if (paginationContainer) {
+    if (totalPages <= 1) {
+      paginationContainer.innerHTML = "";
+    } else {
+      const prevDisabled = currentPage <= 1 ? "disabled" : "";
+      const nextDisabled = currentPage >= totalPages ? "disabled" : "";
+      paginationContainer.innerHTML = `
+        <div class="pagination">
+          <button class="btn btn-outline pagination-btn" data-page="${currentPage - 1}" ${prevDisabled}>${t("prev")}</button>
+          <span class="pagination-page">${currentPage} / ${totalPages}</span>
+          <button class="btn btn-outline pagination-btn" data-page="${currentPage + 1}" ${nextDisabled}>${t("next")}</button>
+        </div>
+      `;
+      paginationContainer.querySelectorAll(".pagination-btn:not([disabled])").forEach(btn => {
+        btn.addEventListener("click", () => {
+          currentPage = parseInt(btn.getAttribute("data-page"));
+          loadSubmissions();
+        });
+      });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -685,6 +738,7 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 searchInput.addEventListener("input", (e) => {
   currentSearch = e.target.value;
+  currentPage = 1;
   loadSubmissions(); // Reload from API with search param
 });
 
@@ -702,6 +756,7 @@ document.querySelectorAll(".filter-tab").forEach(tab => {
     tab.setAttribute("aria-selected", "true");
 
     currentFilter = tab.getAttribute("data-filter");
+    currentPage = 1;
     loadSubmissions(); // Reload from API with filter param
   });
 });
@@ -727,7 +782,9 @@ if (!adminSession) {
   const saved = getSavedLang();
   setLang(saved);
 
+  loadStats();
   loadSubmissions();
+  startPolling();
 
   document.getElementById("year").textContent = new Date().getFullYear();
 }

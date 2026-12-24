@@ -82,10 +82,28 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+// Get submission stats (counts by status) - no pagination/filter
+app.get('/api/submissions/stats', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE payment_status = 'pending') AS pending,
+        COUNT(*) FILTER (WHERE payment_status = 'accepted') AS accepted,
+        COUNT(*) FILTER (WHERE payment_status = 'denied') AS denied,
+        COUNT(*) AS total
+      FROM submission
+    `);
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('Error fetching stats:', error);
+    res.status(500).json({ error: 'Failed to fetch stats', details: error.message });
+  }
+});
+
 // Get all submissions with optional filters
 app.get('/api/submissions', async (req, res) => {
   try {
-    const { status, search, page = 1, limit = 50 } = req.query;
+    const { status, search, page = 1, limit = 10 } = req.query;
     const pageNum = Math.max(1, parseInt(page, 10));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
     const skip = (pageNum - 1) * limitNum;
