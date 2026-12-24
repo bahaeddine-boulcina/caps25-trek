@@ -90,33 +90,41 @@ app.get('/api/submissions', async (req, res) => {
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
     const skip = (pageNum - 1) * limitNum;
 
-    // Build WHERE clause with parameterized values
+    // Build WHERE clause with parameterized values (snake_case columns)
     let whereSql = '';
     const params = [];
     let paramNum = 1;
 
     if (status && ['pending', 'accepted', 'denied'].includes(status)) {
-      whereSql += `WHERE "paymentStatus" = $${paramNum++}`;
+      whereSql += `WHERE payment_status = $${paramNum++}`;
       params.push(status);
     }
 
     if (search) {
       const searchTerm = `%${String(search).toLowerCase()}%`;
       const clause = whereSql ? ' AND ' : 'WHERE ';
-      whereSql += `${clause}(LOWER("firstName") LIKE $${paramNum++} OR LOWER("lastName") LIKE $${paramNum++} OR LOWER("dateOfBirth"::text) LIKE $${paramNum++})`;
+      whereSql += `${clause}(LOWER(first_name) LIKE $${paramNum++} OR LOWER(last_name) LIKE $${paramNum++} OR LOWER(date_of_birth::text) LIKE $${paramNum++})`;
       params.push(searchTerm, searchTerm, searchTerm);
     }
 
     const querySql = `
-      SELECT * FROM "Submission"
+      SELECT
+        id,
+        first_name AS firstName,
+        last_name AS lastName,
+        date_of_birth AS dateOfBirth,
+        submitted_at AS submittedAt,
+        payment_proof AS paymentProof,
+        payment_status AS paymentStatus
+      FROM submission
       ${whereSql}
-      ORDER BY "submittedAt" DESC
+      ORDER BY submitted_at DESC
       LIMIT $${paramNum++} OFFSET $${paramNum++}
     `;
     params.push(limitNum, skip);
 
     const countSql = `
-      SELECT COUNT(*) AS total FROM "Submission"
+      SELECT COUNT(*) AS total FROM submission
       ${whereSql}
     `;
     const countParams = params.slice(0, params.length - 2);
@@ -148,7 +156,17 @@ app.get('/api/submissions', async (req, res) => {
 app.get('/api/submissions/:id', async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM "Submission" WHERE "id" = $1 LIMIT 1',
+      `SELECT
+        id,
+        first_name AS firstName,
+        last_name AS lastName,
+        date_of_birth AS dateOfBirth,
+        submitted_at AS submittedAt,
+        payment_proof AS paymentProof,
+        payment_status AS paymentStatus
+      FROM submission
+      WHERE id = $1
+      LIMIT 1`,
       [req.params.id]
     );
 
@@ -202,10 +220,10 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
     // Convert file to base64 for storage
     const paymentProofBase64 = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
 
-    // Check for duplicates: same firstName + lastName + dob + paymentProof
+    // Check for duplicates: same first_name + last_name + date_of_birth + payment_proof
     const existingResult = await pool.query(
-      `SELECT * FROM "Submission"
-       WHERE "firstName" = $1 AND "lastName" = $2 AND "dateOfBirth" = $3 AND "paymentProof" = $4
+      `SELECT * FROM submission
+       WHERE first_name = $1 AND last_name = $2 AND date_of_birth = $3 AND payment_proof = $4
        LIMIT 1`,
       [firstName.trim(), lastName.trim(), dob, paymentProofBase64]
     );
@@ -222,9 +240,16 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
     const now = new Date();
 
     const insertResult = await pool.query(
-      `INSERT INTO "Submission" ("id", "firstName", "lastName", "dateOfBirth", "submittedAt", "paymentProof", "paymentStatus")
+      `INSERT INTO submission (id, first_name, last_name, date_of_birth, submitted_at, payment_proof, payment_status)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING *`,
+       RETURNING
+         id,
+         first_name AS firstName,
+         last_name AS lastName,
+         date_of_birth AS dateOfBirth,
+         submitted_at AS submittedAt,
+         payment_proof AS paymentProof,
+         payment_status AS paymentStatus`,
       [id, firstName.trim(), lastName.trim(), dob, now, paymentProofBase64, 'pending']
     );
 
@@ -257,10 +282,17 @@ app.patch('/api/submissions/:id', async (req, res) => {
     }
 
     const result = await pool.query(
-      `UPDATE "Submission"
-       SET "paymentStatus" = $1
-       WHERE "id" = $2
-       RETURNING *`,
+      `UPDATE submission
+       SET payment_status = $1
+       WHERE id = $2
+       RETURNING
+         id,
+         first_name AS firstName,
+         last_name AS lastName,
+         date_of_birth AS dateOfBirth,
+         submitted_at AS submittedAt,
+         payment_proof AS paymentProof,
+         payment_status AS paymentStatus`,
       [paymentStatus, req.params.id]
     );
 
@@ -279,8 +311,8 @@ app.patch('/api/submissions/:id', async (req, res) => {
 app.delete('/api/submissions/:id', async (req, res) => {
   try {
     const result = await pool.query(
-      `DELETE FROM "Submission"
-       WHERE "id" = $1
+      `DELETE FROM submission
+       WHERE id = $1
        RETURNING *`,
       [req.params.id]
     );
