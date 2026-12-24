@@ -32,6 +32,7 @@ const __dirname = path.dirname(__filename);
 const PEPPER = process.env.SESSION_SECRET || '';
 if (!PEPPER && IS_PROD) {
   console.error('SECURITY: SESSION_SECRET must be set in production');
+  process.exit(1);
 }
 
 // Default admin credentials from env vars (used only to seed the first admin)
@@ -103,6 +104,22 @@ function rateLimit(req, res, next) {
 
   next();
 }
+
+// Multer file upload configuration (memory storage for base64 conversion)
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB limit
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid file type. Only JPEG, PNG, and WEBP images are allowed.'), false);
+    }
+  }
+});
 
 // Password hashing with pbkdf2 + random salt (built into Node, no extra dependency).
 // The pepper (SESSION_SECRET) is mixed in as an additional secret input.
