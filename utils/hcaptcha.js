@@ -17,8 +17,15 @@ export async function verifyHcaptcha(token) {
   }
 
   const secretKey = process.env.HCAPTCHA_SECRET_KEY;
+  const isProd = process.env.NODE_ENV === 'production';
 
   if (!secretKey || secretKey === 'your_secret_key_here') {
+    if (isProd) {
+      console.error(
+        'hCaptcha: secret key not configured in production — blocking verification (fail closed)'
+      );
+      return false;
+    }
     console.warn('hCaptcha: Secret key not configured, skipping verification (development mode)');
     return true; // Allow in development when not configured
   }

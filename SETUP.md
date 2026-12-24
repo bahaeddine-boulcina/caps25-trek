@@ -23,9 +23,8 @@ docker compose ps
 ### Option 2: Install PostgreSQL Locally
 
 1. Download PostgreSQL from https://www.postgresql.org/download/windows/
-2. Run the installer (choose default options)
-3. Remember the password you set for the `postgres` user
-4. Update `.env` with your connection string if different from default
+2. Run the installer (choose a strong password for the `postgres` user)
+3. Update `.env` with your connection string and that password
 
 ### Option 3: Use Cloud PostgreSQL (Easiest for Sharing)
 
@@ -34,22 +33,18 @@ Free tier options:
 - **Supabase** (https://supabase.com) - PostgreSQL + Auth + API
 - **Railway** (https://railway.app) - Simple deployment
 
-Create a database and copy the connection string to `.env`.
+Create a database and copy the connection string to `.env`. Never paste connection strings containing passwords into chat, tickets, or source code.
 
 ## Configuration
 
 1. Copy `.env.example` to `.env` (already done)
-2. Update `DATABASE_URL` in `.env` if needed:
-   ```env
-   DATABASE_URL="postgresql://postgres:postgres@localhost:5432/trek_db"
-   ```
-3. For hCaptcha (optional but recommended for production):
-   - Sign up at https://hcaptcha.com
-   - Add your site key and secret key to `.env`:
-   ```env
-   HCAPTCHA_SITE_KEY="your_site_key"
-   HCAPTCHA_SECRET_KEY="your_secret_key"
-   ```
+2. Open `.env` and replace every `CHANGE_ME` / placeholder value with a real secret:
+   - `DATABASE_URL` — your PostgreSQL connection string (with its password)
+   - `ADMIN_PASSWORD` — password used to log into the admin dashboard
+   - `SESSION_SECRET` — random string used for password hashing/session tokens
+   - `HCAPTCHA_SECRET_KEY` / `HCAPTCHA_SITE_KEY` — from https://hcaptcha.com (required in production)
+3. **Never commit `.env` to git** — it is listed in `.gitignore` and contains secrets.
+4. When deploying to Render/Railway/etc., set these as environment variables in the hosting dashboard, not in the repo.
 
 ## Database Setup
 
@@ -142,6 +137,16 @@ trek/
 - `search` - Search by name or date of birth
 - `page` - Page number (default: 1)
 - `limit` - Items per page (default: 50, max: 100)
+
+## Security checklist (read before shipping)
+
+- [ ] `.env` is **not** committed to git (it is in `.gitignore`) and contains no default passwords.
+- [ ] `ADMIN_PASSWORD`, `SESSION_SECRET`, and `DATABASE_URL` were changed from the `.env.example` placeholders.
+- [ ] The postgres password in `docker-compose.yml`/`SETUP.md` history was rotated — the old `postgres:postgres` credential existed in git history (commit `7241f8f`) and must be considered compromised.
+- [ ] In production, `NODE_ENV=production` is set, `HCAPTCHA_SECRET_KEY` and `HCAPTCHA_SITE_KEY` are real keys, and the hCaptcha widget is enabled (uncommented in `index.html`).
+- [ ] Admin credentials are set as environment variables on the hosting platform (Render/Railway/etc.) — never in source code.
+- [ ] API endpoints that read or modify submissions require a valid admin session (`/api/auth/login` sets a Bearer token; `login.js` stores it in `sessionStorage`).
+- [ ] Admin passwords are hashed server-side with pbkdf2 (100k iterations + pepper). No passwords are stored in frontend code.
 
 ## Deployment Options
 

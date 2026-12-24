@@ -307,7 +307,9 @@ function getAuthHeaders() {
 // ---------------------------------------------------------------------------
 async function loadStats() {
   try {
-    const response = await fetch(`${API_URL}/api/submissions/stats`);
+    const response = await fetch(`${API_URL}/api/submissions/stats`, {
+      headers: getAuthHeaders(),
+    });
     if (!response.ok) throw new Error("Failed to fetch stats");
     stats = await response.json();
 
@@ -333,7 +335,9 @@ async function loadSubmissions() {
     params.append("page", currentPage);
     params.append("limit", "10");
 
-    const response = await fetch(`${API_URL}/api/submissions?${params.toString()}`);
+    const response = await fetch(`${API_URL}/api/submissions?${params.toString()}`, {
+      headers: getAuthHeaders(),
+    });
     if (!response.ok) throw new Error("Failed to fetch submissions");
 
     const data = await response.json();

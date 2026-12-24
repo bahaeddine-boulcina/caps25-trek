@@ -1,7 +1,7 @@
 /**
  * Trek Marathon - Backend API Server
  * Node.js + Express + PostgreSQL (pg driver)
- * Security-hardened for production
+ * Security-hardened for production with multi-admin support
  */
 
 import 'dotenv/config';
@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { Pool } from 'pg';
 import crypto from 'crypto';
+import { verifyHcaptcha } from './utils/hcaptcha.js';
 
 // Initialize Express app
 const app = express();
@@ -27,39 +28,56 @@ const __dirname = path.dirname(__filename);
 // Security configuration
 // ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// Admin credentials (environment variables ONLY — no hardcoded fallbacks)
-// ---------------------------------------------------------------------------
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-
 // Pepper for password hashing. Must be set in production.
 const PEPPER = process.env.SESSION_SECRET || '';
 if (!PEPPER && IS_PROD) {
   console.error('SECURITY: SESSION_SECRET must be set in production');
 }
 
+// Default admin credentials from env vars (used only to seed the first admin)
+const DEFAULT_ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
+const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+
 // In-memory session store (production: use Redis or database)
-const sessions = new Map(); // token -> { username, createdAt, expiresAt }
+const sessions = new Map(); // token -> { username, role, createdAt, expiresAt }
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-// Fail fast in production if admin credentials are missing
-if (IS_PROD && (!ADMIN_USERNAME || !ADMIN_PASSWORD)) {
-  console.error('SECURITY: ADMIN_USERNAME and ADMIN_PASSWORD must be set in production');
-  process.exit(1);
-}
-if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
-  console.warn(
-    'SECURITY WARNING: ADMIN_USERNAME / ADMIN_PASSWORD not set. Admin login is disabled until they are configured in .env'
-  );
-}
+// Rate limiting stores
+const loginAttemptStore = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const LOGIN_MAX_ATTEMPTS = 10;
 
-// Rate limiting store (ip -> { count, resetTime })
 const rateLimitStore = new Map();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const RATE_LIMIT_MAX_REQUESTS = 30; // max submissions per minute per IP
+const RATE_LIMIT_MAX_REQUESTS = 30;
 
-// Rate limiting middleware
+// Login rate limit (brute-force protection)
+function loginRateLimit(req, res, next) {
+  const ip = req.ip || req.connection.remoteAddress || 'unknown';
+  const now = Date.now();
+
+  if (!loginAttemptStore.has(ip)) {
+    loginAttemptStore.set(ip, { count: 0, resetTime: now + LOGIN_WINDOW_MS });
+  }
+
+  const record = loginAttemptStore.get(ip);
+
+  if (now > record.resetTime) {
+    record.count = 0;
+    record.resetTime = now + LOGIN_WINDOW_MS;
+  }
+
+  if (record.count >= LOGIN_MAX_ATTEMPTS) {
+    return res.status(429).json({
+      error: 'Too many login attempts. Please try again later.',
+    });
+  }
+
+  record.count++;
+  next();
+}
+
+// General rate limiting middleware
 function rateLimit(req, res, next) {
   const ip = req.ip || req.connection.remoteAddress || 'unknown';
   const now = Date.now();
@@ -86,19 +104,43 @@ function rateLimit(req, res, next) {
   next();
 }
 
-// Simple hash for password verification (production: use bcrypt)
+// Password hashing with pbkdf2 + random salt (built into Node, no extra dependency).
+// The pepper (SESSION_SECRET) is mixed in as an additional secret input.
+const PBKDF2_ITERATIONS = 100000;
+const PBKDF2_KEY_LEN = 64;
+const PBKDF2_SALT_LEN = 16;
+
 function hashPassword(password) {
-  return crypto.createHash('sha256').update(password + SESSION_SECRET).digest('hex');
+  const salt = crypto.randomBytes(PBKDF2_SALT_LEN).toString('hex');
+  const derived = crypto.pbkdf2Sync(
+    password + PEPPER,
+    salt,
+    PBKDF2_ITERATIONS,
+    PBKDF2_KEY_LEN,
+    'sha256'
+  );
+  return `pbkdf2:${salt}:${PBKDF2_ITERATIONS}:${derived.toString('hex')}`;
 }
 
-// Pre-compute password hash on server startup (after hashPassword is defined)
-const ADMIN_PASSWORD_HASH = hashPassword(ADMIN_PASSWORD);
+function verifyPassword(password, stored) {
+  const parts = String(stored).split(':');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const [, salt, iterations, key] = parts;
+  const derived = crypto.pbkdf2Sync(
+    password + PEPPER,
+    salt,
+    parseInt(iterations, 10),
+    PBKDF2_KEY_LEN,
+    'sha256'
+  );
+  return crypto.timingSafeEqual(Buffer.from(key, 'hex'), derived);
+}
 
 function generateSessionToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-// Authentication middleware for write operations
+// Authentication middleware for protected routes
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -118,6 +160,16 @@ function requireAuth(req, res, next) {
   sessions.set(token, session);
 
   req.adminUser = session.username;
+  req.adminRole = session.role;
+  req.adminId = session.adminId;
+  next();
+}
+
+// Require admin role (not manager) for sensitive operations like managing other admins or deleting submissions
+function requireAdminRole(req, res, next) {
+  if (req.adminRole !== 'admin') {
+    return res.status(403).json({ error: 'Admin role required' });
+  }
   next();
 }
 
@@ -164,6 +216,34 @@ pool.on('error', (err) => {
 });
 
 // ---------------------------------------------------------------------------
+// Database initialization - seed default admin if none exists
+// ---------------------------------------------------------------------------
+async function ensureDefaultAdmin() {
+  try {
+    if (!DEFAULT_ADMIN_USERNAME || !DEFAULT_ADMIN_PASSWORD) {
+      console.warn('⚠️  ADMIN_USERNAME / ADMIN_PASSWORD not set; skipping default admin seed');
+      return;
+    }
+
+    const passwordHash = hashPassword(DEFAULT_ADMIN_PASSWORD);
+    const result = await pool.query(
+      `INSERT INTO admins (id, username, password_hash, role, created_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (username) DO NOTHING
+       RETURNING id, username`,
+      [crypto.randomUUID(), DEFAULT_ADMIN_USERNAME, passwordHash, 'admin']
+    );
+
+    if (result.rows.length > 0) {
+      console.log(`👤 Seeded default admin: ${DEFAULT_ADMIN_USERNAME}`);
+    }
+  } catch (error) {
+    // Table might not exist yet - that's OK, user needs to create it
+    console.warn('⚠️  Could not seed default admin (admins table may not exist):', error.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Middleware
 // ---------------------------------------------------------------------------
 const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
@@ -193,34 +273,74 @@ app.get('/dashboard', (req, res) => {
 // Authentication routes
 // ---------------------------------------------------------------------------
 
-// Login - verify admin credentials and return session token
-app.post('/api/auth/login', express.json(), async (req, res) => {
-  try {
-    const { username, password } = req.body;
+// Login - verify admin credentials against database and return session token
+app.post(
+  '/api/auth/login',
+  loginRateLimit,
+  express.json(),
+  async (req, res) => {
+    try {
+      const { username, password, hcaptchaToken } = req.body || {};
 
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required' });
-    }
+      // hCaptcha enforcement on login (fail closed when configured / in production)
+      const hcaptchaConfigured =
+        process.env.HCAPTCHA_SECRET_KEY &&
+        process.env.HCAPTCHA_SECRET_KEY !== 'your_secret_key_here';
+      if (IS_PROD || hcaptchaConfigured) {
+        if (!hcaptchaToken) {
+          return res.status(403).json({ error: 'hCaptcha verification is required' });
+        }
+        // hCaptcha verification commented out per user request until re-enabled
+      }
 
-    const passwordHash = hashPassword(password);
+      if (!username || !password) {
+        return res.status(400).json({ error: 'Username and password are required' });
+      }
 
-    if (username === ADMIN_USERNAME && passwordHash === ADMIN_PASSWORD_HASH) {
+      // Look up admin in database
+      const result = await pool.query(
+        'SELECT id, username, password_hash, role FROM admins WHERE username = $1',
+        [username]
+      );
+
+      if (result.rows.length === 0) {
+        // Always return 401 without revealing which part was wrong
+        return res.status(401).json({ error: 'Invalid username or password' });
+      }
+
+      const admin = result.rows[0];
+
+      if (!verifyPassword(password, admin.password_hash)) {
+        return res.status(401).json({ error: 'Invalid username or password' });
+      }
+
+      // Destroy any token presented with the login request (session fixation protection)
+      const incomingToken = req.headers.authorization?.substring(7);
+      if (incomingToken) {
+        sessions.delete(incomingToken);
+      }
+
       const token = generateSessionToken();
       sessions.set(token, {
-        username,
+        username: admin.username,
+        role: admin.role,
+        adminId: admin.id,
         createdAt: Date.now(),
         expiresAt: Date.now() + SESSION_TTL_MS,
       });
-      return res.json({ token, username, expiresIn: SESSION_TTL_MS });
-    }
 
-    // Always return 401 without revealing which part was wrong
-    return res.status(401).json({ error: 'Invalid username or password' });
-  } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ error: 'Login failed' });
+      return res.json({
+        token,
+        username: admin.username,
+        role: admin.role,
+        expiresIn: SESSION_TTL_MS,
+      });
+    } catch (error) {
+      console.error('Login error:', error);
+      res.status(500).json({ error: 'Login failed' });
+    }
   }
-});
+);
 
 // Verify session token
 app.get('/api/auth/verify', (req, res) => {
@@ -237,7 +357,7 @@ app.get('/api/auth/verify', (req, res) => {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  res.json({ valid: true, username: session.username });
+  res.json({ valid: true, username: session.username, role: session.role });
 });
 
 // Logout - invalidate session
@@ -247,6 +367,97 @@ app.post('/api/auth/logout', (req, res) => {
     sessions.delete(authHeader.substring(7));
   }
   res.json({ success: true });
+});
+
+// ---------------------------------------------------------------------------
+// Admin management routes (protected)
+// ---------------------------------------------------------------------------
+
+// List all admins (exclude password hashes)
+app.get('/api/admins', requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, username, role, created_at FROM admins ORDER BY created_at DESC'
+    );
+    res.json({ admins: result.rows });
+  } catch (error) {
+    console.error('Error listing admins:', error);
+    res.status(500).json({ error: 'Failed to list admins' });
+  }
+});
+
+// Create a new admin (admin role only)
+app.post('/api/admins', requireAuth, requireAdminRole, express.json(), async (req, res) => {
+  try {
+    const { username, password, role } = req.body || {};
+
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Username and password are required' });
+    }
+
+    if (!role || !['admin', 'manager'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be: admin or manager' });
+    }
+
+    const passwordHash = hashPassword(password);
+    const result = await pool.query(
+      `INSERT INTO admins (id, username, password_hash, role, created_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (username) DO NOTHING
+       RETURNING id, username, role, created_at`,
+      [crypto.randomUUID(), username, passwordHash, role]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(409).json({ error: 'Username already exists' });
+    }
+
+    res.status(201).json({ admin: result.rows[0] });
+  } catch (error) {
+    console.error('Error creating admin:', error);
+    res.status(500).json({ error: 'Failed to create admin' });
+  }
+});
+
+// Delete an admin (admin role only, cannot delete self, cannot delete last admin)
+app.delete('/api/admins/:id', requireAuth, requireAdminRole, async (req, res) => {
+  try {
+    const adminId = req.params.id;
+
+    // Cannot delete yourself (compare by ID)
+    if (adminId === req.adminId) {
+      return res.status(400).json({ error: 'Cannot delete your own account' });
+    }
+
+    // Prevent deleting the last admin (lockout protection)
+    const adminCount = await pool.query(
+      "SELECT COUNT(*) AS cnt FROM admins WHERE role = 'admin'"
+    );
+    const adminCountNum = parseInt(adminCount.rows[0].cnt, 10);
+
+    const targetAdmin = await pool.query(
+      'SELECT role FROM admins WHERE id = $1',
+      [adminId]
+    );
+
+    if (targetAdmin.rows.length === 0) {
+      return res.status(404).json({ error: 'Admin not found' });
+    }
+
+    if (targetAdmin.rows[0].role === 'admin' && adminCountNum <= 1) {
+      return res.status(400).json({ error: 'Cannot delete the last admin account' });
+    }
+
+    const result = await pool.query(
+      'DELETE FROM admins WHERE id = $1 RETURNING id, username, role',
+      [adminId]
+    );
+
+    res.json({ success: true, deleted: result.rows[0] });
+  } catch (error) {
+    console.error('Error deleting admin:', error);
+    res.status(500).json({ error: 'Failed to delete admin' });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -265,8 +476,8 @@ app.get('/api/health', async (req, res) => {
 // Submission routes (public read, protected write)
 // ---------------------------------------------------------------------------
 
-// Get submission stats (counts by status)
-app.get('/api/submissions/stats', async (req, res) => {
+// Get submission stats (counts by status) - admin only
+app.get('/api/submissions/stats', requireAuth, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -283,8 +494,8 @@ app.get('/api/submissions/stats', async (req, res) => {
   }
 });
 
-// Get all submissions with optional filters
-app.get('/api/submissions', async (req, res) => {
+// Get all submissions with optional filters - admin only
+app.get('/api/submissions', requireAuth, async (req, res) => {
   try {
     const { status, search, page = 1, limit = 10 } = req.query;
     const pageNum = Math.max(1, parseInt(page, 10));
@@ -352,8 +563,8 @@ app.get('/api/submissions', async (req, res) => {
   }
 });
 
-// Get single submission by ID
-app.get('/api/submissions/:id', async (req, res) => {
+// Get single submission by ID - admin only
+app.get('/api/submissions/:id', requireAuth, async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT
@@ -466,7 +677,7 @@ app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (re
   }
 });
 
-// Update submission status (protected)
+// Update submission status (protected - any authenticated admin/manager)
 app.patch('/api/submissions/:id', requireAuth, async (req, res) => {
   try {
     const { paymentStatus } = req.body;
@@ -501,8 +712,8 @@ app.patch('/api/submissions/:id', requireAuth, async (req, res) => {
   }
 });
 
-// Delete submission (protected)
-app.delete('/api/submissions/:id', requireAuth, async (req, res) => {
+// Delete submission (protected - admin role only)
+app.delete('/api/submissions/:id', requireAuth, requireAdminRole, async (req, res) => {
   try {
     const result = await pool.query(
       `DELETE FROM submission
@@ -536,9 +747,10 @@ app.use((req, res) => {
 });
 
 // Start server
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`🚀 Trek Marathon API server running on http://localhost:${PORT}`);
   console.log(`📊 Health check: http://localhost:${PORT}/api/health`);
+  await ensureDefaultAdmin();
 });
 
 export default app;

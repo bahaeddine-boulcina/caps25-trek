@@ -140,6 +140,15 @@ const LANG_KEY = "trek_lang";
 // const API_URL = "http://localhost:3000";
 const API_URL = "https://trek-api-a8h6.onrender.com";
 
+// hCaptcha public site key (safe to expose in the frontend — it only configures
+// the widget; the secret key never leaves the server).
+// Set your real key from https://hcaptcha.com before enabling in production.
+const HCAPTCHA_SITE_KEY = "";
+
+// hCaptcha state
+let hcaptchaToken = null;      // token returned by the widget after verification
+let hcaptchaConfigured = false;
+
 // ---------------------------------------------------------------------------
 // Language helpers
 // ---------------------------------------------------------------------------
@@ -332,6 +341,24 @@ form.addEventListener("submit", async (e) => {
 
   if (!(v1 && v2 && v3 && v4)) return;
 
+  // hCaptcha: wait for a valid token when the widget is configured
+  if (hcaptchaConfigured) {
+    const hcaptchaError = document.getElementById("hcaptcha-error");
+    if (!hcaptchaToken) {
+      try {
+        await new Promise((resolve, reject) => {
+          window.hcaptcha.execute().then(resolve, reject);
+        });
+      } catch (err) {
+        if (hcaptchaError) {
+          hcaptchaError.textContent = "Please complete the CAPTCHA challenge.";
+          hcaptchaError.classList.add("visible");
+        }
+        return;
+      }
+    }
+  }
+
   // Prepare form data for API
   const dob = getSelectedDob();
   const formData = new FormData();
@@ -339,6 +366,7 @@ form.addEventListener("submit", async (e) => {
   formData.append("lastName", document.getElementById("last-name").value.trim());
   formData.append("dateOfBirth", dob);
   formData.append("paymentProof", fileInput.files[0]);
+  if (hcaptchaToken) formData.append("hcaptchaToken", hcaptchaToken);
 
   // UI: disable button, show loading
   submitBtn.disabled = true;
@@ -367,7 +395,16 @@ form.addEventListener("submit", async (e) => {
     // Reset form
     form.reset();
     filePayload = null;
+    hcaptchaToken = null;
     if (fileNameDisplay) fileNameDisplay.textContent = "";
+    if (hcaptchaConfigured) {
+      try {
+        // Get a fresh token for the next submission (hCaptcha tokens are single-use)
+        window.hcaptcha.execute();
+      } catch (e) {
+        // ignore
+      }
+    }
     ["first-name", "last-name", "date-of-birth", "payment-proof"].forEach((id) => {
       const input = document.getElementById(id);
       if (input) input.classList.remove("error", "success");
@@ -567,5 +604,35 @@ function validateDob() {
 const saved = getSavedLang();
 setLang(saved);
 initDatePicker();
+
+// ---------------------------------------------------------------------------
+// hCaptcha widget initialization (called by the hCaptcha API on load)
+// ---------------------------------------------------------------------------
+window.onHcaptchaLoad = () => {
+  if (!HCAPTCHA_SITE_KEY) {
+    console.warn("hCaptcha: site key not configured — CAPTCHA verification is disabled");
+    return;
+  }
+  if (!window.hcaptcha) {
+    console.warn("hCaptcha: library not loaded");
+    return;
+  }
+  try {
+    window.hcaptcha.render("hcaptcha-widget", {
+      sitekey: HCAPTCHA_SITE_KEY,
+      size: "invisible",
+      callback: (token) => {
+        hcaptchaToken = token;
+        const err = document.getElementById("hcaptcha-error");
+        if (err) { err.textContent = ""; err.classList.remove("visible"); }
+      },
+      "expired-callback": () => { hcaptchaToken = null; },
+      "error-callback": () => { hcaptchaToken = null; },
+    });
+    hcaptchaConfigured = true;
+  } catch (e) {
+    console.warn("hCaptcha: failed to render widget", e);
+  }
+};
 
 document.getElementById("year").textContent = new Date().getFullYear();

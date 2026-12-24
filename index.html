@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="pageTitle">TREK</title>
   <link rel="stylesheet" href="style.css">
-  <!-- hCaptcha script - commented out for testing -->
-  <!-- <script src="https://js.hcaptcha.com/1/api.js" async defer></script> -->
+  <!-- hCaptcha (spam protection). Enable by setting HCAPTCHA_SITE_KEY and uncommenting below. -->
+  <script src="https://js.hcaptcha.com/1/api.js?render=explicit&onload=onHcaptchaLoad" async defer></script>
 </head>
 <body>
   <header class="header">
@@ -64,14 +64,13 @@
           <span class="form-feedback" id="payment-proof-error"></span>
         </div>
 
-        <!-- hCaptcha widget - commented out for testing
+        <!-- hCaptcha widget (invisible). Configured from script.js via HCAPTCHA_SITE_KEY. -->
         <div class="form-group form-group-full">
           <div class="hcaptcha-wrapper">
-            <div class="h-captcha" data-sitekey="" id="hcaptcha-widget"></div>
+            <div class="h-captcha" id="hcaptcha-widget"></div>
             <span class="form-feedback" id="hcaptcha-error"></span>
           </div>
         </div>
-        -->
 
         <div class="form-group form-group-full">
           <button type="submit" class="btn btn-primary btn-lg btn-block" data-i18n="submitBtn">Subscribe</button>
