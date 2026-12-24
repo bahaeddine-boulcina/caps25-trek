@@ -14,12 +14,15 @@ import crypto from 'crypto';
 import { verifyHcaptcha } from './utils/hcaptcha.js';
 
 // Chargily configuration
+// CHARGILY_API_BASE must be set to the correct Chargily API endpoint:
+// - Production: https://api.chargily.com
+// - Test/Sandbox: set by Chargily (check your dashboard for the sandbox URL)
 const CHARGILY_API_KEY = process.env.CHARGILY_API_KEY || '';
-const CHARGILY_MODE = process.env.CHARGILY_MODE || 'test'; // 'test' or 'live'
+const CHARGILY_API_BASE = process.env.CHARGILY_API_BASE || 'https://api.chargily.com';
 const CHARGILY_PRICE_ID = process.env.CHARGILY_PRICE_ID || ''; // Pre-created price in Chargily dashboard
 const CHARGILY_SUCCESS_URL = process.env.CHARGILY_SUCCESS_URL || 'https://caps25-trek.vercel.app/success';
 const CHARGILY_FAILURE_URL = process.env.CHARGILY_FAILURE_URL || 'https://caps25-trek.vercel.app/failure';
-const CHARGILY_API_BASE = CHARGILY_MODE === 'live' ? 'https://api.chargily.com' : 'https://api.test.chargily.com';
+const CHARGILY_MODE = process.env.CHARGILY_MODE || 'test'; // 'test' or 'live' (informational only)
 
 // Initialize Express app
 const app = express();
