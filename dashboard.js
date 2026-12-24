@@ -385,7 +385,7 @@ function render() {
 
     const hasProof = !!sub.paymentProof;
     const proofThumb = hasProof
-      ? `<img src="${escapeHtml(sub.paymentProof.dataUrl)}" alt="payment proof" class="proof-thumb">`
+      ? `<img src="${escapeHtml(sub.paymentProof)}" alt="payment proof" class="proof-thumb">`
       : `<span class="proof-empty">—</span>`;
 
     const statusLabel = getStatusLabel(sub.paymentStatus);
@@ -446,9 +446,9 @@ function openModal(sub) {
   detailStatus.textContent = getStatusLabel(sub.paymentStatus);
   detailStatus.className = `detail-value ${getStatusClass(sub.paymentStatus)}`;
 
-  if (sub.paymentProof && sub.paymentProof.dataUrl) {
-    detailProofImg.src = sub.paymentProof.dataUrl;
-    detailProofImg.alt = sub.paymentProof.name || "payment proof";
+  if (sub.paymentProof) {
+    detailProofImg.src = sub.paymentProof;
+    detailProofImg.alt = "payment proof";
     detailProofImg.style.display = "block";
     detailProofEmpty.style.display = "none";
   } else {
@@ -595,7 +595,7 @@ function openPrintModal() {
       <td>${formatDate(sub.dob)}</td>
       <td>${formatDate(sub.submittedAt)}</td>
       <td><span class="status-badge ${getStatusClass(sub.paymentStatus)}">${getStatusLabel(sub.paymentStatus)}</span></td>
-      <td>${sub.paymentProof ? `<img src="${escapeHtml(sub.paymentProof.dataUrl)}" alt="proof" class="print-proof-thumb">` : "—"}</td>
+      <td>${sub.paymentProof ? `<img src="${escapeHtml(sub.paymentProof)}" alt="proof" class="print-proof-thumb">` : "—"}</td>
     </tr>
   `).join("");
 

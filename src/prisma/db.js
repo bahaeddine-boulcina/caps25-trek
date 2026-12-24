@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import postgres from '@prisma/orm-postgres/runtime';
-import { contractFromJson } from '@prisma/orm-postgres/static';
+import { contractFromJson, ea_buildPostgresStaticContext } from '@prisma/orm-postgres/static';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -16,3 +16,11 @@ export const db = postgres({
   contract,
   url: process.env['DATABASE_URL'],
 });
+
+// Build the static context for tagged template SQL queries
+const staticContext = ea_buildPostgresStaticContext(contract, db.context, db.stack);
+
+export const sql = staticContext.sql;
+export const raw = staticContext.raw;
+export const toSql = staticContext.toSql;
+export const fragment = staticContext.fragment;

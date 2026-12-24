@@ -46,7 +46,11 @@
 
         <div class="form-group">
           <label for="date-of-birth" class="form-label" data-i18n="dateOfBirth">Date of Birth</label>
-          <input type="date" id="date-of-birth" name="dateOfBirth" class="form-input" placeholder data-i18n-attr="placeholder" data-i18n-key-placeholder="dateOfBirth">
+          <div class="date-picker">
+            <select id="dob-day" class="form-input date-select" data-i18n-aria="aria-label" data-i18n-key-aria="dobDay" aria-label></select>
+            <select id="dob-month" class="form-input date-select" data-i18n-aria="aria-label" data-i18n-key-aria="dobMonth" aria-label></select>
+            <select id="dob-year" class="form-input date-select" data-i18n-aria="aria-label" data-i18n-key-aria="dobYear" aria-label></select>
+          </div>
           <span class="form-feedback" id="date-of-birth-error"></span>
         </div>
 

@@ -19,6 +19,9 @@ const translations = {
     firstName: "First Name",
     lastName: "Last Name",
     dateOfBirth: "Date of Birth",
+    dobDay: "Day",
+    dobMonth: "Month",
+    dobYear: "Year",
     dateFormatHint: "Format: DD-MM-YYYY",
     paymentProof: "Payment Proof",
     chooseFile: "Choose file",
@@ -54,6 +57,9 @@ const translations = {
     firstName: "Prénom",
     lastName: "Nom de famille",
     dateOfBirth: "Date de naissance",
+    dobDay: "Jour",
+    dobMonth: "Mois",
+    dobYear: "Année",
     dateFormatHint: "Format : JJ-MM-AAAA",
     paymentProof: "Preuve de paiement",
     chooseFile: "Choisir un fichier",
@@ -89,6 +95,9 @@ const translations = {
     firstName: "الاسم الأول",
     lastName: "الاسم الأخير",
     dateOfBirth: "تاريخ الميلاد",
+    dobDay: "اليوم",
+    dobMonth: "الشهر",
+    dobYear: "السنة",
     dateFormatHint: "التنسيق: يي-مما-يييي",
     paymentProof: "إثبات الدفع",
     chooseFile: "اختر ملفًا",
@@ -247,31 +256,6 @@ function validateLastName() {
   return true;
 }
 
-function validateDob() {
-  const input = document.getElementById("date-of-birth");
-  const val = input.value;
-  if (!val) { showError("date-of-birth", t("errDobRequired")); return false; }
-
-  const dob = new Date(val);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  if (isNaN(dob) || dob > today) {
-    showError("date-of-birth", t("errDobPast"));
-    return false;
-  }
-
-  const ageMs = today - dob;
-  const ageYears = ageMs / (1000 * 60 * 60 * 24 * 365.25);
-  if (ageYears < 8) {
-    showError("date-of-birth", t("errDobAge"));
-    return false;
-  }
-
-  showSuccess("date-of-birth");
-  return true;
-}
-
 function validatePayment() {
   if (!filePayload) {
     showError("payment-proof", t("errPaymentRequired"));
@@ -349,10 +333,11 @@ form.addEventListener("submit", async (e) => {
   if (!(v1 && v2 && v3 && v4)) return;
 
   // Prepare form data for API
+  const dob = getSelectedDob();
   const formData = new FormData();
   formData.append("firstName", document.getElementById("first-name").value.trim());
   formData.append("lastName", document.getElementById("last-name").value.trim());
-  formData.append("dateOfBirth", document.getElementById("date-of-birth").value);
+  formData.append("dateOfBirth", dob);
   formData.append("paymentProof", fileInput.files[0]);
 
   // UI: disable button, show loading
@@ -412,18 +397,29 @@ function hideMessages() {
 }
 
 // Clear error states on user input
-["first-name", "last-name", "date-of-birth"].forEach((id) => {
+["first-name", "last-name"].forEach((id) => {
   const input = document.getElementById(id);
   input.addEventListener("input", () => clearFeedback(id));
   input.addEventListener("blur", () => {
     if (input.value.trim()) {
       if (id === "first-name") validateFirstName();
       if (id === "last-name") validateLastName();
-      if (id === "date-of-birth") validateDob();
     } else {
       clearFeedback(id);
     }
   });
+});
+
+// Date picker change handlers
+["dob-day", "dob-month", "dob-year"].forEach((id) => {
+  const select = document.getElementById(id);
+  if (select) {
+    select.addEventListener("change", () => {
+      select.classList.remove("error", "success");
+      const errEl = document.getElementById("date-of-birth-error");
+      if (errEl) { errEl.textContent = ""; errEl.classList.remove("visible"); }
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -435,7 +431,141 @@ document.getElementById("language-switcher").addEventListener("change", (e) => {
 
 initPlaceholderKeys();
 
+// ---------------------------------------------------------------------------
+// Date Picker initialization
+// ---------------------------------------------------------------------------
+function initDatePicker() {
+  const daySelect = document.getElementById("dob-day");
+  const monthSelect = document.getElementById("dob-month");
+  const yearSelect = document.getElementById("dob-year");
+  const currentYear = new Date().getFullYear();
+
+  // Populate days (1-31)
+  if (daySelect) {
+    daySelect.innerHTML = `<option value="" data-i18n="dobDay">${t("dobDay")}</option>`;
+    for (let d = 1; d <= 31; d++) {
+      const option = document.createElement("option");
+      option.value = String(d).padStart(2, "0");
+      option.textContent = String(d).padStart(2, "0");
+      daySelect.appendChild(option);
+    }
+  }
+
+  // Populate months (1-12 with names)
+  const monthNames = {
+    en: ["January", "February", "March", "April", "May", "June",
+         "July", "August", "September", "October", "November", "December"],
+    fr: ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+         "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"],
+    ar: ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"],
+  };
+
+  if (monthSelect) {
+    monthSelect.innerHTML = `<option value="" data-i18n="dobMonth">${t("dobMonth")}</option>`;
+    const months = monthNames[currentLang] || monthNames.en;
+    months.forEach((name, index) => {
+      const option = document.createElement("option");
+      option.value = String(index + 1).padStart(2, "0");
+      option.textContent = name;
+      monthSelect.appendChild(option);
+    });
+  }
+
+  // Populate years (1900 to current year - 8)
+  if (yearSelect) {
+    yearSelect.innerHTML = `<option value="" data-i18n="dobYear">${t("dobYear")}</option>`;
+    for (let y = currentYear - 8; y >= 1900; y--) {
+      const option = document.createElement("option");
+      option.value = String(y);
+      option.textContent = String(y);
+      yearSelect.appendChild(option);
+    }
+  }
+}
+
+// Update month names when language changes
+const originalSetLang = setLang;
+setLang = function(lang) {
+  originalSetLang.call(this, lang);
+  // Re-populate month names
+  const monthSelect = document.getElementById("dob-month");
+  if (monthSelect && langSelectValue !== lang) {
+    const currentValue = monthSelect.value;
+    const monthNames = {
+      en: ["January", "February", "March", "April", "May", "June",
+           "July", "August", "September", "October", "November", "December"],
+      fr: ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+           "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"],
+      ar: ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+           "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"],
+    };
+    const months = monthNames[lang] || monthNames.en;
+    // Keep the first option (placeholder), update the rest
+    for (let i = 1; i < monthSelect.options.length; i++) {
+      monthSelect.options[i].textContent = months[i - 1];
+    }
+    monthSelect.value = currentValue;
+  }
+};
+
+let langSelectValue = "";
+
+function getSelectedDob() {
+  const day = document.getElementById("dob-day")?.value;
+  const month = document.getElementById("dob-month")?.value;
+  const year = document.getElementById("dob-year")?.value;
+
+  if (!day || !month || !year) return null;
+  return `${year}-${month}-${day}`;
+}
+
+function validateDob() {
+  const dob = getSelectedDob();
+  const errEl = document.getElementById("date-of-birth-error");
+  const dayInput = document.getElementById("dob-day");
+  const monthInput = document.getElementById("dob-month");
+  const yearInput = document.getElementById("dob-year");
+
+  if (!dob) {
+    if (dayInput) dayInput.classList.add("error");
+    if (monthInput) monthInput.classList.add("error");
+    if (yearInput) yearInput.classList.add("error");
+    if (errEl) { errEl.textContent = t("errDobRequired"); errEl.classList.add("visible"); }
+    return false;
+  }
+
+  const dobDate = new Date(dob);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  if (isNaN(dobDate) || dobDate > today) {
+    if (dayInput) dayInput.classList.add("error");
+    if (monthInput) monthInput.classList.add("error");
+    if (yearInput) yearInput.classList.add("error");
+    if (errEl) { errEl.textContent = t("errDobPast"); errEl.classList.add("visible"); }
+    return false;
+  }
+
+  const ageMs = today - dobDate;
+  const ageYears = ageMs / (1000 * 60 * 60 * 24 * 365.25);
+  if (ageYears < 8) {
+    if (dayInput) dayInput.classList.add("error");
+    if (monthInput) monthInput.classList.add("error");
+    if (yearInput) yearInput.classList.add("error");
+    if (errEl) { errEl.textContent = t("errDobAge"); errEl.classList.add("visible"); }
+    return false;
+  }
+
+  if (dayInput) dayInput.classList.remove("error"); dayInput.classList.add("success");
+  if (monthInput) monthInput.classList.remove("error"); monthInput.classList.add("success");
+  if (yearInput) yearInput.classList.remove("error"); yearInput.classList.add("success");
+  if (errEl) { errEl.textContent = ""; errEl.classList.remove("visible"); }
+  return true;
+}
+
 const saved = getSavedLang();
 setLang(saved);
+initDatePicker();
 
 document.getElementById("year").textContent = new Date().getFullYear();

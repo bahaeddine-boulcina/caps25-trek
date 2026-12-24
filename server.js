@@ -1,6 +1,6 @@
 /**
  * Trek Marathon - Backend API Server
- * Node.js + Express + Prisma ORM 8 (PostgreSQL)
+ * Node.js + Express + PostgreSQL (pg driver)
  */
 
 import 'dotenv/config';
@@ -9,7 +9,7 @@ import cors from 'cors';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { db } from './src/prisma/db.js';
+import { Pool } from 'pg';
 
 // Initialize Express app
 const app = express();
@@ -19,12 +19,22 @@ const PORT = process.env.PORT || 3000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// PostgreSQL connection pool
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+});
+
+// Test database connection on startup
+pool.on('connect', () => {
+  console.log('📦 Connected to PostgreSQL database');
+});
+pool.on('error', (err) => {
+  console.error('❌ PostgreSQL pool error:', err.message);
+});
+
 // Middleware
 const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
 const corsOrigins = [frontendUrl, 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5500', 'http://127.0.0.1:5500'];
-if (process.env.NODE_ENV === 'production' && frontendUrl !== 'http://localhost:3000') {
-  corsOrigins.push(frontendUrl);
-}
 
 app.use(cors({
   origin: corsOrigins,
@@ -63,58 +73,61 @@ const upload = multer({
 });
 
 // Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', timestamp: new Date().toISOString(), database: 'connected' });
+  } catch (error) {
+    res.json({ status: 'ok', timestamp: new Date().toISOString(), database: 'disconnected', error: error.message });
+  }
 });
 
 // Get all submissions with optional filters
 app.get('/api/submissions', async (req, res) => {
   try {
     const { status, search, page = 1, limit = 50 } = req.query;
-    const pageNum = Math.max(1, parseInt(page));
-    const limitNum = Math.min(100, Math.max(1, parseInt(limit)));
+    const pageNum = Math.max(1, parseInt(page, 10));
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
     const skip = (pageNum - 1) * limitNum;
 
-    // Build where clause for Prisma 8 ORM fluent API
-    const where = {};
+    // Build WHERE clause with parameterized values
+    let whereSql = '';
+    const params = [];
+    let paramNum = 1;
 
     if (status && ['pending', 'accepted', 'denied'].includes(status)) {
-      where.paymentStatus = status;
-    }
-
-    // Build count query first (without pagination)
-    let countQuery = db.orm.public.Submission;
-    if (Object.keys(where).length > 0) {
-      countQuery = countQuery.where(where);
-    }
-
-    // Get total count - Prisma 8 ORM .count() may return number or object
-    const countResult = await countQuery.count();
-    const total = typeof countResult === 'number'
-      ? countResult
-      : (countResult && typeof countResult === 'object' && countResult.count !== undefined
-        ? countResult.count
-        : Number(countResult) || 0);
-
-    // Build main query with pagination
-    let query = db.orm.public.Submission;
-
-    if (Object.keys(where).length > 0) {
-      query = query.where(where);
+      whereSql += `WHERE "paymentStatus" = $${paramNum++}`;
+      params.push(status);
     }
 
     if (search) {
-      const searchTerm = search.toString().toLowerCase();
-      query = query.or([
-        { firstName: { contains: searchTerm, mode: 'insensitive' } },
-        { lastName: { contains: searchTerm, mode: 'insensitive' } },
-      ]);
+      const searchTerm = `%${String(search).toLowerCase()}%`;
+      const clause = whereSql ? ' AND ' : 'WHERE ';
+      whereSql += `${clause}(LOWER("firstName") LIKE $${paramNum++} OR LOWER("lastName") LIKE $${paramNum++} OR LOWER("dateOfBirth"::text) LIKE $${paramNum++})`;
+      params.push(searchTerm, searchTerm, searchTerm);
     }
 
-    query = query.orderBy({ submittedAt: 'desc' });
+    const querySql = `
+      SELECT * FROM "Submission"
+      ${whereSql}
+      ORDER BY "submittedAt" DESC
+      LIMIT $${paramNum++} OFFSET $${paramNum++}
+    `;
+    params.push(limitNum, skip);
 
-    // Apply pagination
-    const submissions = await query.limit(limitNum).offset(skip);
+    const countSql = `
+      SELECT COUNT(*) AS total FROM "Submission"
+      ${whereSql}
+    `;
+    const countParams = params.slice(0, params.length - 2);
+
+    const [submissionsResult, countResult] = await Promise.all([
+      pool.query(querySql, params),
+      pool.query(countSql, countParams),
+    ]);
+
+    const submissions = submissionsResult.rows || [];
+    const total = parseInt(countResult.rows[0]?.total || '0', 10);
 
     res.json({
       submissions,
@@ -134,23 +147,26 @@ app.get('/api/submissions', async (req, res) => {
 // Get single submission by ID
 app.get('/api/submissions/:id', async (req, res) => {
   try {
-    const submission = await db.orm.public.Submission.where({ id: req.params.id }).first();
+    const result = await pool.query(
+      'SELECT * FROM "Submission" WHERE "id" = $1 LIMIT 1',
+      [req.params.id]
+    );
 
-    if (!submission) {
+    if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Submission not found' });
     }
 
-    res.json(submission);
+    res.json(result.rows[0]);
   } catch (error) {
     console.error('Error fetching submission:', error);
-    res.status(500).json({ error: 'Failed to fetch submission' });
+    res.status(500).json({ error: 'Failed to fetch submission', details: error.message });
   }
 });
 
 // Create new submission
 app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => {
   try {
-    const { firstName, lastName, dateOfBirth /*, hcaptchaToken */ } = req.body;
+    const { firstName, lastName, dateOfBirth } = req.body;
     const file = req.file;
 
     // Validate required fields
@@ -183,38 +199,36 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
       return res.status(400).json({ error: 'You must be at least 8 years old to subscribe.' });
     }
 
-    // Convert file to base64 for storage and duplicate check
+    // Convert file to base64 for storage
     const paymentProofBase64 = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
 
     // Check for duplicates: same firstName + lastName + dob + paymentProof
-    const existingSubmission = await db.orm.public.Submission
-      .where({
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        dateOfBirth: dob,
-        paymentProof: paymentProofBase64,
-      })
-      .first();
+    const existingResult = await pool.query(
+      `SELECT * FROM "Submission"
+       WHERE "firstName" = $1 AND "lastName" = $2 AND "dateOfBirth" = $3 AND "paymentProof" = $4
+       LIMIT 1`,
+      [firstName.trim(), lastName.trim(), dob, paymentProofBase64]
+    );
 
-    if (existingSubmission) {
+    if (existingResult.rows.length > 0) {
       return res.status(409).json({
         error: 'A registration with the same name, date of birth, and payment proof already exists.',
-        existingId: existingSubmission.id,
+        existingId: existingResult.rows[0].id,
       });
     }
 
-    // Create submission using Prisma 8 ORM create API
-    const submission = await db.orm.public.Submission.create({
-      data: {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        dateOfBirth: dob,
-        paymentProof: paymentProofBase64,
-        paymentStatus: 'pending',
-      },
-    });
+    // Create submission
+    const id = crypto.randomUUID();
+    const now = new Date();
 
-    res.status(201).json(submission);
+    const insertResult = await pool.query(
+      `INSERT INTO "Submission" ("id", "firstName", "lastName", "dateOfBirth", "submittedAt", "paymentProof", "paymentStatus")
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [id, firstName.trim(), lastName.trim(), dob, now, paymentProofBase64, 'pending']
+    );
+
+    res.status(201).json(insertResult.rows[0]);
   } catch (error) {
     console.error('Error creating submission:', error);
 
@@ -225,11 +239,11 @@ app.post('/api/submissions', upload.single('paymentProof'), async (req, res) => 
       return res.status(400).json({ error: error.message });
     }
 
-    if (error.message.includes('Invalid file type')) {
+    if (error.message && error.message.includes('Invalid file type')) {
       return res.status(400).json({ error: error.message });
     }
 
-    res.status(500).json({ error: 'Failed to create submission' });
+    res.status(500).json({ error: 'Failed to create submission', details: error.message });
   }
 });
 
@@ -242,44 +256,50 @@ app.patch('/api/submissions/:id', async (req, res) => {
       return res.status(400).json({ error: 'Invalid paymentStatus. Must be: pending, accepted, or denied' });
     }
 
-    // Check submission exists using Prisma 8 ORM
-    const existing = await db.orm.public.Submission.where({ id: req.params.id }).first();
-    if (!existing) {
+    const result = await pool.query(
+      `UPDATE "Submission"
+       SET "paymentStatus" = $1
+       WHERE "id" = $2
+       RETURNING *`,
+      [paymentStatus, req.params.id]
+    );
+
+    if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Submission not found' });
     }
 
-    const updated = await db.orm.public.Submission
-      .where({ id: req.params.id })
-      .patch({ paymentStatus });
-
-    res.json(updated);
+    res.json(result.rows[0]);
   } catch (error) {
     console.error('Error updating submission:', error);
-    res.status(500).json({ error: 'Failed to update submission' });
+    res.status(500).json({ error: 'Failed to update submission', details: error.message });
   }
 });
 
 // Delete submission (optional - for admin cleanup)
 app.delete('/api/submissions/:id', async (req, res) => {
   try {
-    const existing = await db.orm.public.Submission.where({ id: req.params.id }).first();
-    if (!existing) {
+    const result = await pool.query(
+      `DELETE FROM "Submission"
+       WHERE "id" = $1
+       RETURNING *`,
+      [req.params.id]
+    );
+
+    if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Submission not found' });
     }
-
-    await db.orm.public.Submission.where({ id: req.params.id }).delete();
 
     res.json({ success: true });
   } catch (error) {
     console.error('Error deleting submission:', error);
-    res.status(500).json({ error: 'Failed to delete submission' });
+    res.status(500).json({ error: 'Failed to delete submission', details: error.message });
   }
 });
 
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error('Server error:', err);
-  res.status(500).json({ error: 'Internal server error' });
+  res.status(500).json({ error: 'Internal server error', details: err.message });
 });
 
 // 404 handler
