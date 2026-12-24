@@ -16,6 +16,9 @@ import { verifyHcaptcha } from './utils/hcaptcha.js';
 
 // Initialize Express app
 const app = express();
+// Trust Render's reverse proxy so req.ip reflects the real client IP
+// (required for IP-based rate limiting to work behind the load balancer).
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const IS_PROD = NODE_ENV === 'production';
@@ -35,9 +38,11 @@ if (!PEPPER && IS_PROD) {
   process.exit(1);
 }
 
-// Default admin credentials from env vars (used only to seed the first admin)
-const DEFAULT_ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
-const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+// Default admin credentials from env vars (used only to seed the first admin).
+// In production the values MUST come from environment variables; weak built-in
+// defaults are only allowed in development.
+const DEFAULT_ADMIN_USERNAME = IS_PROD ? process.env.ADMIN_USERNAME : (process.env.ADMIN_USERNAME || 'admin');
+const DEFAULT_ADMIN_PASSWORD = IS_PROD ? process.env.ADMIN_PASSWORD : (process.env.ADMIN_PASSWORD || 'admin123');
 
 // In-memory session store (production: use Redis or database)
 const sessions = new Map(); // token -> { username, role, createdAt, expiresAt }
@@ -97,6 +102,7 @@ function rateLimit(req, res, next) {
   record.count++;
 
   if (record.count > RATE_LIMIT_MAX_REQUESTS) {
+    res.setHeader('Retry-After', Math.ceil((record.resetTime - now) / 1000));
     return res.status(429).json({
       error: 'Too many requests. Please try again later.',
     });
@@ -112,8 +118,10 @@ const upload = multer({
     fileSize: 5 * 1024 * 1024, // 5MB limit
   },
   fileFilter: (req, file, cb) => {
-    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (allowedTypes.includes(file.mimetype)) {
+    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    const allowedExts = ['.jpg', '.jpeg', '.png', '.webp'];
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (allowedMimes.includes(file.mimetype) && allowedExts.includes(ext)) {
       cb(null, true);
     } else {
       cb(new Error('Invalid file type. Only JPEG, PNG, and WEBP images are allowed.'), false);
@@ -207,13 +215,21 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  if (IS_PROD) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  // Strict CSP: no unsafe-inline. The print popup injects its stylesheet via
+  // document.write from opener code (no inline scripts), and inline style
+  // attributes were replaced with CSS classes.
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline'; " +
-    "style-src 'self' 'unsafe-inline'; " +
+    "script-src 'self' https://js.hcaptcha.com; " +
+    "style-src 'self'; " +
     "img-src 'self' data:; " +
-    "connect-src 'self'"
+    "connect-src 'self' https://*.hcaptcha.com; " +
+    "frame-ancestors 'none'"
   );
   next();
 });
@@ -299,15 +315,19 @@ app.post(
     try {
       const { username, password, hcaptchaToken } = req.body || {};
 
-      // hCaptcha enforcement on login (fail closed when configured / in production)
+      // hCaptcha enforcement on login (only when actually configured)
       const hcaptchaConfigured =
         process.env.HCAPTCHA_SECRET_KEY &&
-        process.env.HCAPTCHA_SECRET_KEY !== 'your_secret_key_here';
-      if (IS_PROD || hcaptchaConfigured) {
+        process.env.HCAPTCHA_SECRET_KEY !== 'your_secret_key_here' &&
+        process.env.HCAPTCHA_SECRET_KEY.length > 0;
+      if (hcaptchaConfigured) {
         if (!hcaptchaToken) {
           return res.status(403).json({ error: 'hCaptcha verification is required' });
         }
-        // hCaptcha verification commented out per user request until re-enabled
+        const hcaptchaVerified = await verifyHcaptcha(hcaptchaToken);
+        if (!hcaptchaVerified) {
+          return res.status(403).json({ error: 'hCaptcha verification failed' });
+        }
       }
 
       if (!username || !password) {
@@ -391,7 +411,7 @@ app.post('/api/auth/logout', (req, res) => {
 // ---------------------------------------------------------------------------
 
 // List all admins (exclude password hashes)
-app.get('/api/admins', requireAuth, async (req, res) => {
+app.get('/api/admins', requireAuth, rateLimit, async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT id, username, role, created_at FROM admins ORDER BY created_at DESC'
@@ -404,7 +424,7 @@ app.get('/api/admins', requireAuth, async (req, res) => {
 });
 
 // Create a new admin (admin role only)
-app.post('/api/admins', requireAuth, requireAdminRole, express.json(), async (req, res) => {
+app.post('/api/admins', requireAuth, requireAdminRole, rateLimit, express.json(), async (req, res) => {
   try {
     const { username, password, role } = req.body || {};
 
@@ -437,7 +457,7 @@ app.post('/api/admins', requireAuth, requireAdminRole, express.json(), async (re
 });
 
 // Delete an admin (admin role only, cannot delete self, cannot delete last admin)
-app.delete('/api/admins/:id', requireAuth, requireAdminRole, async (req, res) => {
+app.delete('/api/admins/:id', requireAuth, requireAdminRole, rateLimit, async (req, res) => {
   try {
     const adminId = req.params.id;
 
@@ -695,7 +715,7 @@ app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (re
 });
 
 // Update submission status (protected - any authenticated admin/manager)
-app.patch('/api/submissions/:id', requireAuth, async (req, res) => {
+app.patch('/api/submissions/:id', requireAuth, rateLimit, async (req, res) => {
   try {
     const { paymentStatus } = req.body;
 
@@ -730,7 +750,7 @@ app.patch('/api/submissions/:id', requireAuth, async (req, res) => {
 });
 
 // Delete submission (protected - admin role only)
-app.delete('/api/submissions/:id', requireAuth, requireAdminRole, async (req, res) => {
+app.delete('/api/submissions/:id', requireAuth, requireAdminRole, rateLimit, async (req, res) => {
   try {
     const result = await pool.query(
       `DELETE FROM submission
