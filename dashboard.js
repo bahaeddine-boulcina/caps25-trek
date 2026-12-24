@@ -633,6 +633,10 @@ function closePrintModal() {
 
 function doPrint() {
   const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    alert("Popup blocked! Please allow popups for this site to print.");
+    return;
+  }
   printWindow.document.write(`
     <!DOCTYPE html>
     <html>
