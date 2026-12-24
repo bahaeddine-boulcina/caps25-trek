@@ -1,8 +1,8 @@
 /* ==========================================================================
    Trek Marathon — Admin Login Script
    - Language switching (EN / FR / AR) with persisted preference + RTL
-   - Admin authentication with multiple admin support
-   - Session management via localStorage
+   - Server-side admin authentication via /api/auth/login
+   - Session token stored in localStorage
    ========================================================================== */
 
 // ---------------------------------------------------------------------------
@@ -86,30 +86,10 @@ const translations = {
 let currentLang = "en";
 
 const LANG_KEY = "trek_lang";
-const ADMIN_SESSION_KEY = "trek_admin_session";
-const ADMIN_USERS_KEY = "trek_admin_users";
+const ADMIN_SESSION_KEY = "trek_admin_token";
 
-// Default admin users (password: "admin123" for demo)
-// In production, use proper password hashing
-const DEFAULT_ADMINS = [
-  { username: "admin", passwordHash: hashPassword("admin123"), name: "Administrator" },
-  { username: "manager", passwordHash: hashPassword("manager123"), name: "Manager" },
-];
-
-// Simple hash function (for demo - use bcrypt in production)
-function hashPassword(password) {
-  let hash = 0;
-  for (let i = 0; i < password.length; i++) {
-    const char = password.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  return "sha256_" + Math.abs(hash).toString(16) + "_" + password.length;
-}
-
-function verifyPassword(password, hash) {
-  return hashPassword(password) === hash;
-}
+// API configuration - change this for production deployment
+const API_URL = "https://trek-api-a8h6.onrender.com";
 
 // ---------------------------------------------------------------------------
 // Language helpers
@@ -157,6 +137,10 @@ function setLang(lang) {
   });
 }
 
+function t(key) {
+  return translations[currentLang][key] || key;
+}
+
 function initPlaceholderKeys() {
   const map = {
     "admin-username": "username",
@@ -168,82 +152,27 @@ function initPlaceholderKeys() {
   });
 }
 
-function t(key) {
-  return translations[currentLang][key] || key;
-}
-
 // ---------------------------------------------------------------------------
-// Admin user management
+// Session management (server-side token)
 // ---------------------------------------------------------------------------
-function initAdminUsers() {
+function getAdminToken() {
   try {
-    const existing = localStorage.getItem(ADMIN_USERS_KEY);
-    if (!existing) {
-      localStorage.setItem(ADMIN_USERS_KEY, JSON.stringify(DEFAULT_ADMINS));
-    }
-  } catch (e) {
-    console.warn("Failed to initialize admin users", e);
-  }
-}
-
-function getAdminUsers() {
-  try {
-    const data = localStorage.getItem(ADMIN_USERS_KEY);
-    return data ? JSON.parse(data) : DEFAULT_ADMINS;
-  } catch (e) {
-    return DEFAULT_ADMINS;
-  }
-}
-
-function addAdminUser(username, password, name) {
-  const users = getAdminUsers();
-  if (users.some(u => u.username === username)) {
-    return { success: false, error: "Username already exists" };
-  }
-  users.push({ username, passwordHash: hashPassword(password), name });
-  localStorage.setItem(ADMIN_USERS_KEY, JSON.stringify(users));
-  return { success: true };
-}
-
-// ---------------------------------------------------------------------------
-// Session management
-// ---------------------------------------------------------------------------
-function createAdminSession(username) {
-  const session = {
-    username,
-    loginAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // 24 hours
-  };
-  localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-  return session;
-}
-
-function getAdminSession() {
-  try {
-    const data = localStorage.getItem(ADMIN_SESSION_KEY);
-    if (!data) return null;
-    const session = JSON.parse(data);
-    if (new Date(session.expiresAt) < new Date()) {
-      clearAdminSession();
-      return null;
-    }
-    return session;
+    return localStorage.getItem(ADMIN_SESSION_KEY);
   } catch (e) {
     return null;
   }
 }
 
-function clearAdminSession() {
+function setAdminToken(token) {
+  try {
+    localStorage.setItem(ADMIN_SESSION_KEY, token);
+  } catch (e) {
+    // ignore
+  }
+}
+
+function clearAdminToken() {
   localStorage.removeItem(ADMIN_SESSION_KEY);
-}
-
-function requireAdminAuth() {
-  const session = getAdminSession();
-  if (!session) {
-    window.location.href = "login.html";
-    return null;
-  }
-  return session;
 }
 
 // ---------------------------------------------------------------------------
@@ -287,7 +216,7 @@ function validatePassword() {
 }
 
 // ---------------------------------------------------------------------------
-// Form submission
+// Form submission - server-side authentication
 // ---------------------------------------------------------------------------
 const form = document.getElementById("login-form");
 const errorMessage = document.getElementById("login-error-message");
@@ -295,7 +224,7 @@ const errorMessageText = document.getElementById("login-error-message-text");
 const successMessage = document.getElementById("login-success-message");
 const submitBtn = form.querySelector('button[type="submit"]');
 
-form.addEventListener("submit", (e) => {
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
 
   const v1 = validateUsername();
@@ -306,26 +235,43 @@ form.addEventListener("submit", (e) => {
   const username = document.getElementById("admin-username").value.trim();
   const password = document.getElementById("admin-password").value;
 
-  // Verify credentials
-  const users = getAdminUsers();
-  const user = users.find(u => u.username === username);
+  // UI: disable button, show loading
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Logging in...";
+  hideMessages();
 
-  if (!user || !verifyPassword(password, user.passwordHash)) {
-    errorMessageText.textContent = t("invalidCredentials");
+  try {
+    const response = await fetch(`${API_URL}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || t("invalidCredentials"));
+    }
+
+    // Success - store session token
+    setAdminToken(data.token);
+    errorMessage.classList.remove("visible");
+    successMessage.classList.add("visible");
+
+    // Redirect to dashboard
+    setTimeout(() => {
+      window.location.href = "dashboard.html";
+    }, 1500);
+
+  } catch (error) {
+    console.error("Login error:", error);
+    errorMessageText.textContent = error.message;
     errorMessage.classList.add("visible");
     successMessage.classList.remove("visible");
-    return;
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = t("loginBtn");
   }
-
-  // Success - create session
-  createAdminSession(username);
-  errorMessage.classList.remove("visible");
-  successMessage.classList.add("visible");
-
-  // Redirect to dashboard
-  setTimeout(() => {
-    window.location.href = "dashboard.html";
-  }, 1500);
 });
 
 // Clear error states on user input
@@ -350,7 +296,6 @@ document.getElementById("language-switcher")?.addEventListener("change", (e) => 
 });
 
 initPlaceholderKeys();
-initAdminUsers();
 
 const saved = getSavedLang();
 setLang(saved);

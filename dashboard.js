@@ -165,7 +165,7 @@ const translations = {
 
 const LANG_KEY = "trek_lang";
 const STORAGE_KEY = "trek_submissions";
-const ADMIN_SESSION_KEY = "trek_admin_session";
+const ADMIN_TOKEN_KEY = "trek_admin_token";
 
 // API configuration - change this for production deployment
 // For local development with docker-compose, use: http://localhost:3000
@@ -231,39 +231,75 @@ function t(key) {
 }
 
 // ---------------------------------------------------------------------------
-// Admin authentication
+// Admin authentication (server-side token)
 // ---------------------------------------------------------------------------
-function getAdminSession() {
+function getAdminToken() {
   try {
-    const data = localStorage.getItem(ADMIN_SESSION_KEY);
-    if (!data) return null;
-    const session = JSON.parse(data);
-    if (new Date(session.expiresAt) < new Date()) {
-      clearAdminSession();
-      return null;
-    }
-    return session;
+    return localStorage.getItem(ADMIN_TOKEN_KEY);
   } catch (e) {
     return null;
   }
 }
 
-function clearAdminSession() {
-  localStorage.removeItem(ADMIN_SESSION_KEY);
-}
-
-function requireAdminAuth() {
-  const session = getAdminSession();
-  if (!session) {
-    window.location.href = "login.html";
-    return null;
+function setAdminToken(token) {
+  try {
+    localStorage.setItem(ADMIN_TOKEN_KEY, token);
+  } catch (e) {
+    // ignore
   }
-  return session;
 }
 
-function logoutAdmin() {
-  clearAdminSession();
+function clearAdminToken() {
+  localStorage.removeItem(ADMIN_TOKEN_KEY);
+}
+
+async function verifyAdminSession() {
+  const token = getAdminToken();
+  if (!token) return false;
+
+  try {
+    const response = await fetch(`${API_URL}/api/auth/verify`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      clearAdminToken();
+      return false;
+    }
+    return true;
+  } catch (e) {
+    clearAdminToken();
+    return false;
+  }
+}
+
+async function requireAdminAuth() {
+  const isValid = await verifyAdminSession();
+  if (!isValid) {
+    window.location.href = "login.html";
+    return false;
+  }
+  return true;
+}
+
+async function logoutAdmin() {
+  const token = getAdminToken();
+  if (token) {
+    try {
+      await fetch(`${API_URL}/api/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch (e) {
+      // ignore logout errors
+    }
+  }
+  clearAdminToken();
   window.location.href = "login.html";
+}
+
+function getAuthHeaders() {
+  const token = getAdminToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 // ---------------------------------------------------------------------------
@@ -549,7 +585,10 @@ async function updateSubmissionStatus(status) {
   try {
     const response = await fetch(`${API_URL}/api/submissions/${selectedSubmission.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...getAuthHeaders(),
+      },
       body: JSON.stringify({ paymentStatus: status }),
     });
 
@@ -764,11 +803,14 @@ document.querySelectorAll(".filter-tab").forEach(tab => {
 // ---------------------------------------------------------------------------
 // Init
 // ---------------------------------------------------------------------------
-// Check admin authentication first
-const adminSession = requireAdminAuth();
-if (!adminSession) {
-  // requireAdminAuth redirects to login.html, so this won't execute if not authenticated
-} else {
+// Check admin authentication first (async)
+async function init() {
+  const isAuthenticated = await requireAdminAuth();
+  if (!isAuthenticated) {
+    // requireAdminAuth redirects to login.html, so this won't execute if not authenticated
+    return;
+  }
+
   // Add logout button handler
   const logoutBtn = document.getElementById("logout-btn");
   if (logoutBtn) {
@@ -788,3 +830,5 @@ if (!adminSession) {
 
   document.getElementById("year").textContent = new Date().getFullYear();
 }
+
+init();
