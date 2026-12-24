@@ -632,8 +632,23 @@ app.get('/api/submissions/:id', requireAuth, async (req, res) => {
 // Create new submission (rate limited, public)
 app.post('/api/submissions', rateLimit, upload.single('paymentProof'), async (req, res) => {
   try {
-    const { firstName, lastName, dateOfBirth } = req.body;
+    const { firstName, lastName, dateOfBirth, hcaptchaToken } = req.body;
     const file = req.file;
+
+    // hCaptcha verification (fail closed when configured)
+    const hcaptchaConfigured =
+      process.env.HCAPTCHA_SECRET_KEY &&
+      process.env.HCAPTCHA_SECRET_KEY !== 'your_secret_key_here' &&
+      process.env.HCAPTCHA_SECRET_KEY.length > 0;
+    if (hcaptchaConfigured) {
+      if (!hcaptchaToken) {
+        return res.status(403).json({ error: 'hCaptcha verification is required' });
+      }
+      const hcaptchaVerified = await verifyHcaptcha(hcaptchaToken);
+      if (!hcaptchaVerified) {
+        return res.status(403).json({ error: 'hCaptcha verification failed' });
+      }
+    }
 
     if (!firstName || !lastName || !dateOfBirth) {
       return res.status(400).json({ error: 'Missing required fields: firstName, lastName, dateOfBirth' });
