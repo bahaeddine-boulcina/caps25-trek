@@ -82,7 +82,21 @@ app.get('/api/submissions', async (req, res) => {
       where.paymentStatus = status;
     }
 
-    // Prisma 8 ORM fluent API: .where().limit().offset()
+    // Build count query first (without pagination)
+    let countQuery = db.orm.public.Submission;
+    if (Object.keys(where).length > 0) {
+      countQuery = countQuery.where(where);
+    }
+
+    // Get total count - Prisma 8 ORM .count() may return number or object
+    const countResult = await countQuery.count();
+    const total = typeof countResult === 'number'
+      ? countResult
+      : (countResult && typeof countResult === 'object' && countResult.count !== undefined
+        ? countResult.count
+        : Number(countResult) || 0);
+
+    // Build main query with pagination
     let query = db.orm.public.Submission;
 
     if (Object.keys(where).length > 0) {
@@ -99,34 +113,7 @@ app.get('/api/submissions', async (req, res) => {
 
     query = query.orderBy({ submittedAt: 'desc' });
 
-    // Get total count
-    const totalQuery = db.orm.public.Submission;
-    if (Object.keys(where).length > 0) {
-      // Need to replicate where for count - Prisma 8 count API
-      const countResult = await db.orm.public.Submission.where(where).count();
-      const total = typeof countResult === 'object' && countResult !== null && 'count' in countResult
-        ? countResult.count
-        : Number(countResult);
-
-      const submissions = await query.limit(limitNum).offset(skip);
-
-      res.json({
-        submissions,
-        pagination: {
-          page: pageNum,
-          limit: limitNum,
-          total,
-          totalPages: Math.ceil(total / limitNum),
-        },
-      });
-      return;
-    }
-
-    const totalResult = await db.orm.public.Submission.count();
-    const total = typeof totalResult === 'object' && totalResult !== null && 'count' in totalResult
-      ? totalResult.count
-      : Number(totalResult);
-
+    // Apply pagination
     const submissions = await query.limit(limitNum).offset(skip);
 
     res.json({
@@ -140,7 +127,7 @@ app.get('/api/submissions', async (req, res) => {
     });
   } catch (error) {
     console.error('Error fetching submissions:', error);
-    res.status(500).json({ error: 'Failed to fetch submissions' });
+    res.status(500).json({ error: 'Failed to fetch submissions', details: error.message });
   }
 });
 
