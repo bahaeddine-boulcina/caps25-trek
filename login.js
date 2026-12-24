@@ -224,6 +224,11 @@ const errorMessageText = document.getElementById("login-error-message-text");
 const successMessage = document.getElementById("login-success-message");
 const submitBtn = form.querySelector('button[type="submit"]');
 
+function hideMessages() {
+  errorMessage.classList.remove("visible");
+  successMessage.classList.remove("visible");
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
 
