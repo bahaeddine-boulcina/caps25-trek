@@ -315,21 +315,6 @@ app.post(
     try {
       const { username, password, hcaptchaToken } = req.body || {};
 
-      // hCaptcha enforcement on login (only when actually configured)
-      const hcaptchaConfigured =
-        process.env.HCAPTCHA_SECRET_KEY &&
-        process.env.HCAPTCHA_SECRET_KEY !== 'your_secret_key_here' &&
-        process.env.HCAPTCHA_SECRET_KEY.length > 0;
-      if (hcaptchaConfigured) {
-        if (!hcaptchaToken) {
-          return res.status(403).json({ error: 'hCaptcha verification is required' });
-        }
-        const hcaptchaVerified = await verifyHcaptcha(hcaptchaToken);
-        if (!hcaptchaVerified) {
-          return res.status(403).json({ error: 'hCaptcha verification failed' });
-        }
-      }
-
       if (!username || !password) {
         return res.status(400).json({ error: 'Username and password are required' });
       }
