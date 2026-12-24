@@ -341,21 +341,18 @@ form.addEventListener("submit", async (e) => {
 
   if (!(v1 && v2 && v3 && v4)) return;
 
-  // hCaptcha: wait for a valid token when the widget is configured
+  // hCaptcha: execute the challenge and wait for its token before submitting
+  let captchaToken = null;
   if (hcaptchaConfigured) {
-    const hcaptchaError = document.getElementById("hcaptcha-error");
-    if (!hcaptchaToken) {
-      try {
-        await new Promise((resolve, reject) => {
-          window.hcaptcha.execute().then(resolve, reject);
-        });
-      } catch (err) {
-        if (hcaptchaError) {
-          hcaptchaError.textContent = "Please complete the CAPTCHA challenge.";
-          hcaptchaError.classList.add("visible");
-        }
-        return;
+    try {
+      captchaToken = await window.hcaptcha.execute();
+    } catch (err) {
+      const hcaptchaError = document.getElementById("hcaptcha-error");
+      if (hcaptchaError) {
+        hcaptchaError.textContent = "Please complete the CAPTCHA challenge.";
+        hcaptchaError.classList.add("visible");
       }
+      return;
     }
   }
 
@@ -366,7 +363,7 @@ form.addEventListener("submit", async (e) => {
   formData.append("lastName", document.getElementById("last-name").value.trim());
   formData.append("dateOfBirth", dob);
   formData.append("paymentProof", fileInput.files[0]);
-  if (hcaptchaToken) formData.append("hcaptchaToken", hcaptchaToken);
+  if (captchaToken) formData.append("hcaptchaToken", captchaToken);
 
   // UI: disable button, show loading
   submitBtn.disabled = true;
@@ -397,14 +394,7 @@ form.addEventListener("submit", async (e) => {
     filePayload = null;
     hcaptchaToken = null;
     if (fileNameDisplay) fileNameDisplay.textContent = "";
-    if (hcaptchaConfigured) {
-      try {
-        // Get a fresh token for the next submission (hCaptcha tokens are single-use)
-        window.hcaptcha.execute();
-      } catch (e) {
-        // ignore
-      }
-    }
+    // hCaptcha tokens are single-use; reset so the next submit gets a fresh challenge
     ["first-name", "last-name", "date-of-birth", "payment-proof"].forEach((id) => {
       const input = document.getElementById(id);
       if (input) input.classList.remove("error", "success");
