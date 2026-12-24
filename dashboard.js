@@ -349,7 +349,7 @@ function render() {
   if (currentSearch) {
     const query = currentSearch.toLowerCase().trim();
     filtered = filtered.filter((s) => {
-      const haystack = `${s.firstName} ${s.lastName} ${s.dob}`.toLowerCase();
+      const haystack = `${s.firstName} ${s.lastName} ${s.dateOfBirth}`.toLowerCase();
       return haystack.includes(query);
     });
   }
@@ -394,7 +394,7 @@ function render() {
     card.innerHTML = `
       <div class="candidate-info">
         <h4>${escapeHtml(sub.firstName)} ${escapeHtml(sub.lastName)}</h4>
-        <p><strong>${t("dobCol")}:</strong> ${formatDate(sub.dob)}</p>
+        <p><strong>${t("dobCol")}:</strong> ${formatDate(sub.dateOfBirth)}</p>
         <p><strong>${t("submittedCol")}:</strong> ${formatDate(sub.submittedAt)}</p>
         <span class="status-badge ${statusClass}">${statusLabel}</span>
       </div>
@@ -441,7 +441,7 @@ function openModal(sub) {
 
   detailFirstName.textContent = escapeHtml(sub.firstName);
   detailLastName.textContent = escapeHtml(sub.lastName);
-  detailDob.textContent = formatDate(sub.dob);
+  detailDob.textContent = formatDate(sub.dateOfBirth);
   detailSubmitted.textContent = formatDate(sub.submittedAt);
   detailStatus.textContent = getStatusLabel(sub.paymentStatus);
   detailStatus.className = `detail-value ${getStatusClass(sub.paymentStatus)}`;
@@ -583,7 +583,7 @@ function openPrintModal() {
   if (currentSearch) {
     const query = currentSearch.toLowerCase().trim();
     filtered = filtered.filter((s) => {
-      const haystack = `${s.firstName} ${s.lastName} ${s.dob}`.toLowerCase();
+      const haystack = `${s.firstName} ${s.lastName} ${s.dateOfBirth}`.toLowerCase();
       return haystack.includes(query);
     });
   }
@@ -592,7 +592,7 @@ function openPrintModal() {
     <tr>
       <td>${index + 1}</td>
       <td>${escapeHtml(sub.firstName)} ${escapeHtml(sub.lastName)}</td>
-      <td>${formatDate(sub.dob)}</td>
+      <td>${formatDate(sub.dateOfBirth)}</td>
       <td>${formatDate(sub.submittedAt)}</td>
       <td><span class="status-badge ${getStatusClass(sub.paymentStatus)}">${getStatusLabel(sub.paymentStatus)}</span></td>
       <td>${sub.paymentProof ? `<img src="${escapeHtml(sub.paymentProof)}" alt="proof" class="print-proof-thumb">` : "—"}</td>
