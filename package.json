@@ -1,45 +1,37 @@
 {
   "name": "trek",
-  "version": "1.0.0",
-  "description": "Trek Marathon Registration System",
-  "main": "server.js",
-  "type": "module",
+  "version": "2.0.0",
+  "description": "Trek Marathon Registration System - Next.js + Supabase",
+  "private": true,
   "scripts": {
-    "dev": "node --watch server.js",
-    "start": "node server.js",
-    "db:init": "prisma db init",
-    "db:push": "prisma db push",
-    "db:studio": "prisma studio",
-    "contract:emit": "prisma contract emit",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:setup": "node scripts/seed-admin.js"
   },
   "keywords": [
     "trek",
     "marathon",
-    "registration"
+    "registration",
+    "nextjs",
+    "supabase"
   ],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@prisma/client": "^7.10.1",
-    "@prisma/orm-family-sql": "^8.0.1",
-    "@prisma/orm-framework": "^8.0.1",
-    "@prisma/orm-postgres": "^8.0.1",
-    "@prisma/orm-target-postgres": "^8.0.1",
-    "@prisma/orm-toolchain": "^8.0.1",
-    "@types/pg": "^8.23.1",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "hcaptcha": "^0.2.0",
-    "multer": "^2.5.0",
-    "node-fetch": "^3.3.2",
-    "pg": "^8.23.1",
-    "temporal-polyfill": "^1.0.9",
-    "tsx": "^4.23.16"
+    "@supabase/supabase-js": "^2.48.0",
+    "dotenv": "^16.5.0",
+    "jsonwebtoken": "^9.0.2",
+    "next": "15.2.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "prisma": "^8.0.1"
+    "@types/react": "19.3.4",
+    "typescript": "7.1.2"
   }
 }

@@ -1,235 +1,213 @@
-# Trek Marathon - Setup Guide
+# Trek Marathon — Next.js + Supabase
 
-## Prerequisites
+This is the Next.js 15 (App Router) + Supabase rewrite of the Trek Marathon
+registration system. It replaces the old Express + PostgreSQL + Prisma/Neon
+stack.
 
-- **Node.js 18+** (already installed)
-- **PostgreSQL 15+** (required for database)
-- **Git** (optional, for version control)
+**Stack**
+- **Frontend & API:** Next.js 15 App Router (React 19)
+- **Database & Auth storage:** Supabase (PostgreSQL)
+- **Sessions:** httpOnly cookie + `admin_sessions` table in Supabase
+- **Payments:** Chargily (Edahabia) checkout + webhook
+- **Styling:** `app/globals.css` (ported from the original `style.css`, 3-language + RTL)
+- **i18n:** English / French / Arabic (`components/lang-provider.tsx`)
 
-## Quick Start (Windows)
+## What changed
 
-### Option 1: PostgreSQL via Docker (Recommended)
+| Before (old) | After (new) |
+|---|---|
+| Express server (`server.js`) | Next.js API Routes (`app/api/*`) |
+| Plain HTML/CSS/JS pages | Next.js App Router pages (`app/*/page.tsx`) |
+| PostgreSQL + Prisma 8 | Supabase (PostgreSQL) |
+| In-memory sessions | Supabase `admin_sessions` + httpOnly cookie |
+| Neon / Render hosting | Vercel (or any Next.js host) — **NOT Render** |
+| File-upload payment proof | Chargily checkout (payment handled by Chargily) |
 
-If you have Docker Desktop installed:
+The Chargily payment flow that was broken has been fixed:
+- `POST /api/payments/checkout` validates input, creates a Chargily checkout
+  session, stores the submission as `pending` with the Chargily checkout id,
+  and returns the checkout URL.
+- `POST /api/webhooks/chargily` receives Chargily payment events and flips the
+  submission to `accepted` or `denied`.
+- `/success` and `/failure` pages handle the payer's return from Chargily.
+
+## 1. Create the Supabase project
+
+1. Go to https://app.supabase.com and create a new project (e.g. `trek-marathon`).
+2. Open **Project Settings → API** and copy:
+   - **Project URL**
+   - **anon public** key
+   - **service_role** secret key (server-only — never expose to the browser)
+3. Open **SQL Editor**, paste the contents of
+   `supabase/migrations/001_initial_schema.sql` and run it.
+   This creates the `admins`, `admin_sessions`, and `submissions` tables.
+
+See `supabase/README.md` for the detailed steps.
+
+## 2. Environment variables
+
+Copy `.env.example` to `.env.local` and fill in every value.
+
+**What to add and where:**
+
+| Variable | Where to get it | Example |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API → Project URL | `https://abcdef.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → anon public key | `eyJhbGci…` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → service_role secret key | `eyJhbGci…` (server-only!) |
+| `NEXT_PUBLIC_APP_URL` | Your app's public URL | `http://localhost:3000` (dev) / `https://trek.vercel.app` (prod) |
+| `DATABASE_URL` | Only needed by `scripts/seed-admin.js`; Supabase → Database → connection string | `postgresql://postgres:…@db.…supabase.co:5432/postgres` |
+| `ADMIN_USERNAME` | You choose | `admin` |
+| `ADMIN_PASSWORD` | You choose (change before shipping) | a strong password |
+| `SESSION_SECRET` | Random string, e.g. `openssl rand -base64 24` | a random secret (password hashing pepper) |
+| `HCAPTCHA_SITE_KEY` | https://hcaptcha.com | site key (leave empty to disable in dev) |
+| `HCAPTCHA_SECRET_KEY` | https://hcaptcha.com | secret key (server-only) |
+| `CHARGILY_API_KEY` | https://dashboard.chargily.com/ | your Chargily API key |
+| `CHARGILY_API_BASE` | Your Chargily dashboard (sandbox may differ) | `https://api.chargily.com` |
+| `CHARGILY_MODE` | `test` or `live` (informational) | `test` |
+| `CHARGILY_PRICE_ID` | Chargily dashboard → Prices (pre-created price) | your price id |
+| `CHARGILY_SUCCESS_URL` | Your app + `/success` | `https://trek.vercel.app/success` |
+| `CHARGILY_FAILURE_URL` | Your app + `/failure` | `https://trek.vercel.app/failure` |
+
+**Where to add them:**
+- **Local development:** `.env.local` (gitignored, never commit).
+- **Production (Vercel):** Project Settings → Environment Variables. Add every
+  variable above. The `NEXT_PUBLIC_*` ones are also needed at build time.
+
+## 3. Seed the default admin
+
+After running the migration, create the first admin account:
 
 ```bash
-# Start PostgreSQL container
-docker compose up -d
-
-# Verify it's running
-docker compose ps
+npm run db:setup
+# i.e. ADMIN_USERNAME=admin ADMIN_PASSWORD=... SESSION_SECRET=... \
+#   DATABASE_URL="..." node scripts/seed-admin.js
 ```
 
-### Option 2: Install PostgreSQL Locally
+The seed script is idempotent: it does nothing if `ADMIN_USERNAME` already
+exists. You can also create additional admins through the dashboard once logged
+in, or directly in Supabase.
 
-1. Download PostgreSQL from https://www.postgresql.org/download/windows/
-2. Run the installer (choose a strong password for the `postgres` user)
-3. Update `.env` with your connection string and that password
+The default admin is seeded automatically on first use when the `admins` table
+is empty and `ADMIN_USERNAME`/`ADMIN_PASSWORD` are set.
 
-### Option 3: Use Cloud PostgreSQL (Easiest for Sharing)
-
-Free tier options:
-- **Neon** (https://neon.tech) - Serverless PostgreSQL
-- **Supabase** (https://supabase.com) - PostgreSQL + Auth + API
-- **Railway** (https://railway.app) - Simple deployment
-
-Create a database and copy the connection string to `.env`. Never paste connection strings containing passwords into chat, tickets, or source code.
-
-## Configuration
-
-1. Copy `.env.example` to `.env` (already done)
-2. Open `.env` and replace every `CHANGE_ME` / placeholder value with a real secret:
-   - `DATABASE_URL` — your PostgreSQL connection string (with its password)
-   - `ADMIN_PASSWORD` — password used to log into the admin dashboard
-   - `SESSION_SECRET` — random string used for password hashing/session tokens
-   - `HCAPTCHA_SECRET_KEY` / `HCAPTCHA_SITE_KEY` — from https://hcaptcha.com (required in production)
-3. **Never commit `.env` to git** — it is listed in `.gitignore` and contains secrets.
-4. When deploying to Render/Railway/etc., set these as environment variables in the hosting dashboard, not in the repo.
-
-## Database Setup
+## 4. Run locally
 
 ```bash
-# Initialize database tables
-npm run db:init
-
-# Or if using Prisma migrate:
-npm run db:push
-```
-
-## Running the Application
-
-### Development Mode (both frontend and backend)
-
-**Terminal 1 - Backend API:**
-```bash
+npm install
 npm run dev
 ```
-Server runs at http://localhost:3000
 
-**Terminal 2 - Frontend (optional, for live reload):**
-```bash
-# Using any static file server, e.g.:
-npx serve .
-# Or with VS Code Live Server extension
+Open http://localhost:3000 — the public registration page.
+
+Admin:
+- Login: http://localhost:3000/login
+- Dashboard: http://localhost:3000/dashboard (requires a valid session)
+
+## 5. Chargily webhook (production)
+
+Register this URL in your Chargily dashboard as the webhook endpoint:
+
 ```
-Frontend runs at http://localhost:3000 (same as API) or http://localhost:5500
-
-### Production Build
-
-The frontend is plain HTML/CSS/JS - no build step needed. Just serve the files with any static file server.
-
-For the backend:
-```bash
-npm start
+https://your-app.vercel.app/api/webhooks/chargily
 ```
 
-## Testing the Full Flow
+Also set `CHARGILY_SUCCESS_URL` and `CHARGILY_FAILURE_URL` to your deployed
+`/success` and `/failure` pages.
 
-1. **Open the registration form**: http://localhost:3000/index.html
-2. **Fill out the form** with test data
-3. **Complete hCaptcha** (if configured) or skip in dev mode
-4. **Submit** - should show success message
-5. **Open admin dashboard**: http://localhost:3000/dashboard.html
-6. **View the submission** in the list
-7. **Click "View Details"** to see payment proof
-8. **Click the image** to expand fullscreen
-9. **Click "Accept" or "Deny"** to change status
-10. **Use filter tabs** to see Pending/Accepted/Denied
-11. **Click "Print List"** to print current view
+## 6. Deploy
 
-## Project Structure
+Deploy to Vercel (recommended for Next.js):
+
+1. Push the repo to GitHub.
+2. Import it in Vercel.
+3. Add all the environment variables from the table above in
+   **Vercel → Project Settings → Environment Variables**.
+4. Deploy. Re-point `CHARGILY_*_URL` to your Vercel URL and register the
+   webhook in Chargily.
+
+Do **not** deploy to Render — this project no longer uses the Render stack.
+
+## 7. Project structure
 
 ```
 trek/
-├── index.html          # Public registration form
-├── dashboard.html      # Admin dashboard
-├── style.css           # Shared styles
-├── script.js           # Form logic + API calls
-├── dashboard.js        # Dashboard logic + API calls
-├── server.js           # Express API server
-├── utils/
-│   └── hcaptcha.js     # hCaptcha verification
-├── src/prisma/
-│   ├── contract.prisma # Database schema
-│   ├── contract.json   # Generated contract
-│   ├── contract.d.ts   # TypeScript types
-│   └── db.ts           # Database client
-├── prisma/             # Prisma config
-├── docker-compose.yml  # PostgreSQL container
-├── .env                # Environment variables
-├── package.json        # Dependencies & scripts
-└── SETUP.md           # This file
+├── app/
+│   ├── layout.tsx              # Root layout (CSS, lang provider, header)
+│   ├── page.tsx                # Public registration form (/)
+│   ├── login/page.tsx          # Admin login (/login)
+│   ├── dashboard/page.tsx      # Admin dashboard (/dashboard)
+│   ├── success/page.tsx        # Payment success (/success)
+│   ├── failure/page.tsx        # Payment failure (/failure)
+│   ├── globals.css             # Ported styles (3-language + RTL)
+│   └── api/
+│       ├── auth/login/route.ts
+│       ├── auth/verify/route.ts
+│       ├── auth/logout/route.ts
+│       ├── payments/checkout/route.ts   # Chargily checkout creation
+│       ├── webhooks/chargily/route.ts   # Chargily payment webhook
+│       ├── submissions/route.ts         # list + create
+│       ├── submissions/stats/route.ts   # counts by status
+│       ├── submissions/[id]/route.ts    # get / update status / delete
+│       ├── admins/route.ts              # list + create admin
+│       ├── admins/[id]/route.ts         # delete admin
+│       └── health/route.ts              # health check
+├── components/
+│   ├── lang-provider.tsx       # i18n provider (EN/FR/AR + RTL)
+│   ├── header.tsx              # Shared header + language switcher
+│   └── translations.ts         # Translation strings
+├── lib/
+│   ├── supabase.ts             # Supabase clients (anon + service role)
+│   └── auth.ts                 # Password hashing + session helpers
+├── scripts/
+│   └── seed-admin.js           # Seed default admin into Supabase
+├── supabase/
+│   ├── migrations/
+│   │   └── 001_initial_schema.sql
+│   └── README.md               # Supabase setup steps
+├── next.config.ts
+├── tsconfig.json
+├── package.json
+├── .env.example                # Copy to .env.local and fill in secrets
+├── .env.local                  # Local secrets (gitignored)
+├── .gitignore
+└── SETUP.md                    # this file
 ```
 
-## API Endpoints
+## 8. API endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/health` | Health check |
-| GET | `/api/submissions` | List submissions (with filters) |
-| GET | `/api/submissions/:id` | Get single submission |
-| POST | `/api/submissions` | Create submission (multipart) |
-| PATCH | `/api/submissions/:id` | Update status (accept/deny) |
-| DELETE | `/api/submissions/:id` | Delete submission |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/api/health` | none | Health check |
+| POST | `/api/auth/login` | none | Admin login (sets httpOnly session cookie) |
+| GET | `/api/auth/verify` | cookie | Verify session |
+| POST | `/api/auth/logout` | cookie | Logout (clears session) |
+| POST | `/api/payments/checkout` | none | Create Chargily checkout + pending submission |
+| POST | `/api/webhooks/chargily` | none | Chargily payment webhook |
+| GET | `/api/submissions` | admin | List submissions (filter, search, paginate) |
+| POST | `/api/submissions` | admin | Create a pending submission |
+| GET | `/api/submissions/:id` | admin | Get one submission |
+| PATCH | `/api/submissions/:id` | admin | Update payment status |
+| DELETE | `/api/submissions/:id` | admin role | Delete submission |
+| GET | `/api/admins` | admin | List admins |
+| POST | `/api/admins` | admin role | Create admin |
+| DELETE | `/api/admins/:id` | admin role | Delete admin |
 
-### Query Parameters for GET /api/submissions
-- `status` - Filter by status: `pending`, `accepted`, `denied`
-- `search` - Search by name or date of birth
-- `page` - Page number (default: 1)
-- `limit` - Items per page (default: 50, max: 100)
+## 9. Features
 
-## Security checklist (read before shipping)
+- ✅ Registration form with custom validation + RTL (EN/FR/AR)
+- ✅ Chargily (Edahabia) checkout + webhook (payment flow fixed)
+- ✅ Success / failure return pages
+- ✅ Admin login with httpOnly session cookie (works on serverless)
+- ✅ Admin dashboard: stats, search, filter, pagination
+- ✅ Accept / Deny / Mark Pending + print list + image modal
+- ✅ Admin management (create/delete, lockout protection)
 
-- [ ] `.env` is **not** committed to git (it is in `.gitignore`) and contains no default passwords.
-- [ ] `ADMIN_PASSWORD`, `SESSION_SECRET`, and `DATABASE_URL` were changed from the `.env.example` placeholders.
-- [ ] The postgres password in `docker-compose.yml`/`SETUP.md` history was rotated — the old `postgres:postgres` credential existed in git history (commit `7241f8f`) and must be considered compromised.
-- [ ] In production, `NODE_ENV=production` is set, `HCAPTCHA_SECRET_KEY` and `HCAPTCHA_SITE_KEY` are real keys, and the hCaptcha widget is enabled (uncommented in `index.html`).
-- [ ] Admin credentials are set as environment variables on the hosting platform (Render/Railway/etc.) — never in source code.
-- [ ] API endpoints that read or modify submissions require a valid admin session (`/api/auth/login` sets a Bearer token; `login.js` stores it in `sessionStorage`).
-- [ ] Admin passwords are hashed server-side with pbkdf2 (100k iterations + pepper). No passwords are stored in frontend code.
+## Security notes
 
-## Deployment Options
-
-### Frontend (Static Hosting)
-- **Netlify**: Drag & drop the folder or connect Git repo
-- **Vercel**: Import Git repo
-- **GitHub Pages**: Enable in repo settings
-- **Cloudflare Pages**: Connect Git repo
-- **Firebase Hosting**: `firebase deploy`
-
-### Backend + Database
-- **Railway**: Connect Git repo, add PostgreSQL plugin
-- **Render**: Web service + PostgreSQL
-- **Fly.io**: `fly launch` with Dockerfile
-- **Heroku**: Container registry or buildpacks
-- **DigitalOcean App Platform**: Connect Git repo
-
-### All-in-One (Easiest for Sharing)
-1. **Railway**: 
-   - Connect GitHub repo
-   - Add PostgreSQL database
-   - Set environment variables
-   - Deploy automatically
-
-2. **Render**:
-   - Create Web Service from repo
-   - Create PostgreSQL database
-   - Link them via environment variables
-
-## Troubleshooting
-
-### "Database connection failed"
-- Check PostgreSQL is running: `docker compose ps` or Services.msc
-- Verify `DATABASE_URL` in `.env` matches your setup
-- Check firewall/antivirus not blocking port 5432
-
-### "hCaptcha verification failed"
-- In development, hCaptcha is skipped if keys not configured
-- For production, verify site key matches domain
-- Check browser console for errors
-
-### "CORS error"
-- Backend allows localhost origins by default
-- For production, update `cors` origin in `server.js`
-
-### "Port 3000 already in use"
-- Change `PORT` in `.env`
-- Or kill existing process: `npx kill-port 3000`
-
-## Sharing with Others
-
-### Local Network Testing
-1. Find your IP: `ipconfig` (look for IPv4 Address)
-2. Access from other device: `http://YOUR_IP:3000`
-3. Make sure Windows Firewall allows port 3000
-
-### Quick Cloud Deploy (Railway - 5 minutes)
-1. Push code to GitHub
-2. Go to railway.app → New Project → Deploy from GitHub
-3. Add PostgreSQL database
-4. Set environment variables from `.env`
-5. Share the generated URL
-
-## Features Implemented
-
-✅ **Database**: PostgreSQL with Prisma ORM  
-✅ **CAPTCHA**: hCaptcha integration (spam protection)  
-✅ **Duplicate Prevention**: Same name OK, different DOB + payment proof required  
-✅ **Admin Dashboard**: View, search, filter all registrations  
-✅ **Status Management**: Accept/Deny/Mark Pending  
-✅ **Filter Tabs**: All / Pending / Accepted / Denied  
-✅ **Print Lists**: Organized print preview for each filter  
-✅ **Fullscreen Image**: Click payment proof to expand  
-✅ **Responsive Design**: Mobile-first, works on all devices  
-✅ **Multi-language**: English, French, Arabic (RTL)  
-✅ **Modern UI**: Clean, organized, accessible  
-
-## Next Steps (Optional Enhancements)
-
-- [ ] Admin authentication (password protection for dashboard)
-- [ ] Email notifications on status change
-- [ ] Export to CSV/Excel
-- [ ] Pagination for large datasets
-- [ ] Audit log for admin actions
-- [ ] Rate limiting on API
-- [ ] Automated backups
+- `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_PASSWORD`, `SESSION_SECRET`,
+  `HCAPTCHA_SECRET_KEY`, `CHARGILY_API_KEY` are **server-only** — never commit
+  them and never expose them to the browser.
+- `.env.local` is gitignored. On your host, set these as platform environment
+  variables, not in the repo.
+- Change `ADMIN_PASSWORD` and `SESSION_SECRET` before shipping.
